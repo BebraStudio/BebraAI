@@ -1,37 +1,55 @@
 # Bebra AI
 
-**Шлёпа Нейросеть** — desktop AI assistant project by BebraStudio.
+**Шлёпа Нейросеть** — настольный ИИ-помощник от BebraStudio.
 
-## Current status
+## Текущий статус
 
-Version **0.1.0 Alpha**. The first desktop interface is being built. The chat currently uses a clearly marked demo response; a real language model has not been connected yet.
+Версия **0.1.0 Alpha**. Сейчас разрабатывается первая версия приложения с интерфейсом чата. Пока что чат отвечает демонстрационными сообщениями — настоящая языковая модель ещё не подключена.
 
-## Requirements
+## Системные требования
 
-- Windows 10/11
-- Node.js 20 or newer
+- Windows 10 или Windows 11
+- Node.js версии 20 или новее
 - npm
 
-## Development
+## Запуск проекта для разработки
 
-```bash
-npm install
-npm run dev
-```
+1. Установите зависимости:
 
-## Checks and build
+   ```bash
+   npm install
+   ```
+
+2. Запустите приложение:
+
+   ```bash
+   npm run dev
+   ```
+
+## Проверка и сборка
+
+Проверить TypeScript:
 
 ```bash
 npm run typecheck
+```
+
+Собрать приложение и установщик для Windows:
+
+```bash
 npm run build
 ```
 
-The Windows installer will be created in the `release` directory.
+Готовый установщик появится в папке `release`.
 
-## Roadmap
+## План разработки
 
-- [x] Electron + React desktop foundation
-- [x] First chat interface
-- [ ] Connect a language model through a secure backend
-- [ ] Save chat history
-- [ ] Settings and model selection
+- [x] Создать основу настольного приложения на Electron и React
+- [x] Разработать первый интерфейс чата
+- [ ] Подключить языковую модель через защищённый сервер
+- [ ] Добавить сохранение истории чатов
+- [ ] Добавить настройки и выбор моделей
+
+---
+
+**Bebra AI — интеллект Шлёпы!**
