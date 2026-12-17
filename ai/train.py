@@ -81,7 +81,7 @@ def main():
 
     # Делим корпус по абзацам, а не отрезаем последние 10% текста.
     # Так диалоги из конца файла тоже попадают в обучающую выборку.
-    paragraphs = [part.strip() for part in text.split("\\n\\n") if part.strip()]
+    paragraphs = [part.strip() for part in text.split("\n\n") if part.strip()]
     if len(paragraphs) < 2:
         raise ValueError("Для разделения на обучение и проверку нужно минимум два абзаца.")
 
@@ -90,8 +90,8 @@ def main():
     val_paragraphs = paragraphs[:val_count]
     train_paragraphs = paragraphs[val_count:]
 
-    train_text = "\\n\\n".join(train_paragraphs)
-    val_text = "\\n\\n".join(val_paragraphs)
+    train_text = "\n\n".join(train_paragraphs)
+    val_text = "\n\n".join(val_paragraphs)
     train_data = torch.tensor(tokenizer.encode(train_text), dtype=torch.long)
     val_data = torch.tensor(tokenizer.encode(val_text), dtype=torch.long)
 
