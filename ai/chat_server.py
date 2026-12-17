@@ -70,27 +70,32 @@ def generate_reply(messages, model, tokenizer, config, device):
     if not isinstance(messages, list) or not messages:
         raise ValueError("История сообщений пуста.")
 
-    # Формат диалогов соответствует примерам в стартовом русском датасете.
+    # Формат строго совпадает с обучающими диалогами в ai/data.txt.
     dialogue_lines = []
     for message in messages[-8:]:
         if not isinstance(message, dict):
             continue
         content = message.get("content")
-        if isinstance(content, str) and content.strip():
-            dialogue_lines.append(f"— {content.strip()}")
+        role = message.get("role")
+        if not isinstance(content, str) or not content.strip():
+            continue
+
+        speaker = "Пользователь" if role == "user" else "Шлёпа"
+        dialogue_lines.append(f"{speaker}: {content.strip()}")
 
     if not dialogue_lines:
         raise ValueError("В истории нет текста для ответа.")
 
-    prompt = "\n".join(dialogue_lines) + "\n—"
+    # Последняя реплика пользователя уже включена в историю.
+    prompt = "\n".join(dialogue_lines) + "\nШлёпа:"
     prompt_ids = tokenizer.encode(prompt)[-config.block_size:]
     if not prompt_ids:
-        prompt_ids = [0]
+        raise ValueError("Не удалось подготовить запрос для модели.")
 
     tokens = torch.tensor([prompt_ids], dtype=torch.long, device=device)
     generated = []
 
-    for step in range(MAX_NEW_TOKENS):
+    for _ in range(MAX_NEW_TOKENS):
         context = tokens[:, -config.block_size:]
         logits, _ = model(context)
         logits = logits[:, -1, :] / TEMPERATURE
@@ -106,17 +111,19 @@ def generate_reply(messages, model, tokenizer, config, device):
         tokens = torch.cat((tokens, next_token), dim=1)
 
         character = tokenizer.decode([token_id])
-        if character == "\n" and step >= 20:
+        # Каждая обучающая реплика занимает одну строку.
+        if character == "\n" and generated:
             break
 
     answer = tokenizer.decode(generated).strip()
-    if answer.startswith("—"):
-        answer = answer[1:].strip()
+    # Не показываем случайно сгенерированную метку следующей роли.
+    answer = answer.split("\n", 1)[0].strip()
+    if answer.startswith("Шлёпа:"):
+        answer = answer[len("Шлёпа:"):].strip()
     if not answer:
         return "Пока не получилось сформулировать ответ. Попробуй спросить иначе."
 
     return answer
-
 
 def main():
     try:
