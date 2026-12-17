@@ -4,12 +4,28 @@ type Message = {
   id: number;
   role: "user" | "assistant";
   text: string;
+  loading?: boolean;
 };
+
+type ChatMessage = {
+  role: "user" | "assistant";
+  content: string;
+};
+
+declare global {
+  interface Window {
+    bebraAI: {
+      appName: string;
+      version: string;
+      chat: (messages: ChatMessage[]) => Promise<string>;
+    };
+  }
+}
 
 const suggestions = [
   { icon: "⌘", title: "Помоги с кодом", prompt: "Помоги мне разобраться с программированием." },
   { icon: "✦", title: "Придумай идею", prompt: "Придумай интересную идею для нового проекта." },
-  { icon: "☻", title: "Расскажи о себе", prompt: "Расскажи, каким помощником ты станешь." }
+  { icon: "☻", title: "Расскажи о себе", prompt: "Расскажи, каким помощником ты можешь быть." }
 ];
 
 function CatMark() {
@@ -19,23 +35,50 @@ function CatMark() {
 export default function App() {
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
-  const [notice, setNotice] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
-  function sendMessage(text = input) {
+  async function sendMessage(text = input) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed || isLoading) return;
 
-    setMessages((current) => [
-      ...current,
-      { id: Date.now(), role: "user", text: trimmed },
-      {
-        id: Date.now() + 1,
-        role: "assistant",
-        text: "Мяу! Я получил твоё сообщение. Сейчас мой ИИ-мозг ещё подключается — скоро я смогу отвечать на вопросы по-настоящему. 💜"
-      }
-    ]);
+    const userMessage: Message = { id: Date.now(), role: "user", text: trimmed };
+    const assistantId = Date.now() + 1;
+    const conversation = [...messages, userMessage];
+
+    setMessages([...conversation, { id: assistantId, role: "assistant", text: "", loading: true }]);
     setInput("");
-    setNotice(true);
+    setIsLoading(true);
+
+    try {
+      const reply = await window.bebraAI.chat(
+        conversation.map(({ role, text: content }) => ({ role, content }))
+      );
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId ? { ...message, text: reply, loading: false } : message
+        )
+      );
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "Неизвестная ошибка";
+      setMessages((current) =>
+        current.map((message) =>
+          message.id === assistantId
+            ? {
+                ...message,
+                text: `Не получилось связаться с локальной моделью. ${reason}\n\nПроверь, что Ollama запущена и модель qwen3.5:4b установлена.`,
+                loading: false
+              }
+            : message
+        )
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  function startNewChat() {
+    if (isLoading) return;
+    setMessages([]);
   }
 
   return (
@@ -49,12 +92,12 @@ export default function App() {
           </div>
         </div>
 
-        <button className="new-chat" onClick={() => { setMessages([]); setNotice(false); }}>
+        <button className="new-chat" onClick={startNewChat}>
           <span>＋</span> Новый чат
         </button>
 
         <div className="sidebar-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
-        <div className="sidebar-empty">Твои разговоры появятся здесь</div>
+        <div className="sidebar-empty">История разговоров появится здесь</div>
 
         <div className="sidebar-bottom">
           <div className="profile-avatar">Б</div>
@@ -70,7 +113,7 @@ export default function App() {
         <header className="topbar">
           <div className="model-picker">
             <span className="status-dot" />
-            <span>Bebra AI</span>
+            <span>Qwen 3.5 4B</span>
             <span className="chevron">⌄</span>
           </div>
           <div className="topbar-right">
@@ -83,11 +126,11 @@ export default function App() {
           {messages.length === 0 ? (
             <div className="welcome">
               <div className="welcome-orb"><CatMark /></div>
-              <div className="eyebrow"><span /> ТВОЙ НОВЫЙ ИИ-ПОМОЩНИК</div>
+              <div className="eyebrow"><span /> ТВОЙ ЛОКАЛЬНЫЙ ИИ-ПОМОЩНИК</div>
               <h1>Привет! Я <span>Шлёпа.</span></h1>
               <p className="welcome-description">
-                Добро пожаловать в Bebra AI. Я готов стать твоим помощником —
-                давай вместе разбираться, придумывать и создавать!
+                Теперь я подключена к настоящей языковой модели. Напиши мне что-нибудь —
+                и давай вместе разбираться, придумывать и создавать!
               </p>
               <div className="suggestion-grid">
                 {suggestions.map((item) => (
@@ -100,7 +143,7 @@ export default function App() {
               </div>
               <div className="connection-note">
                 <span className="note-dot" />
-                Первый прототип · Подключение ИИ появится в следующих обновлениях
+                Локальная модель Qwen 3.5 4B · Работает на твоём компьютере
               </div>
             </div>
           ) : (
@@ -110,24 +153,23 @@ export default function App() {
                   {message.role === "assistant" && <CatMark />}
                   <div className="message-content">
                     <div className="message-author">{message.role === "user" ? "Ты" : "Шлёпа · Bebra AI"}</div>
-                    <p>{message.text}</p>
+                    <p>{message.loading ? "Шлёпа думает..." : message.text}</p>
                   </div>
                 </article>
               ))}
-              {notice && <div className="prototype-hint">Это демонстрационный ответ интерфейса. Настоящую языковую модель подключим отдельно.</div>}
             </div>
           )}
         </div>
 
         <div className="composer-wrap">
-          <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
+          <form className="composer" onSubmit={(event) => { event.preventDefault(); void sendMessage(); }}>
             <textarea
               value={input}
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
-                  sendMessage();
+                  void sendMessage();
                 }
               }}
               placeholder="Напиши сообщение Шлёпе..."
@@ -135,8 +177,8 @@ export default function App() {
               aria-label="Сообщение для Шлёпы"
             />
             <div className="composer-footer">
-              <span className="composer-hint">Bebra AI может ошибаться · Enter — отправить</span>
-              <button className="send-button" type="submit" disabled={!input.trim()} aria-label="Отправить сообщение">↑</button>
+              <span className="composer-hint">{isLoading ? "Шлёпа формулирует ответ..." : "Enter — отправить"}</span>
+              <button className="send-button" type="submit" disabled={!input.trim() || isLoading} aria-label="Отправить сообщение">↑</button>
             </div>
           </form>
           <div className="footer-caption">BEBRA AI <span>•</span> СОЗДАНО BebraStudio</div>
