@@ -91,12 +91,20 @@ function rejectAllPending(reason) {
 }
 
 async function askShlepa(messages) {
-  await Promise.race([
-    backendReady,
-    new Promise((_, reject) => {
-      setTimeout(() => reject(new Error("Шлёпа загружается слишком долго. Перезапусти приложение.")), 120000);
-    })
-  ]);
+  let startupTimeout;
+  try {
+    await Promise.race([
+      backendReady,
+      new Promise((_, reject) => {
+        startupTimeout = setTimeout(
+          () => reject(new Error("Шлёпа загружается слишком долго. Перезапусти приложение.")),
+          120000
+        );
+      })
+    ]);
+  } finally {
+    clearTimeout(startupTimeout);
+  }
 
   if (backendError) throw new Error(backendError);
   if (!pythonProcess || !pythonProcess.stdin.writable) {
