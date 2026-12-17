@@ -65,7 +65,7 @@ export default function App() {
           message.id === assistantId
             ? {
                 ...message,
-                text: `Не получилось связаться с локальной моделью. ${reason}\n\nПроверь, что Ollama запущена и модель qwen3.5:4b установлена.`,
+                text: `Не получилось получить ответ от Шлёпы. ${reason}`,
                 loading: false
               }
             : message
@@ -113,7 +113,7 @@ export default function App() {
         <header className="topbar">
           <div className="model-picker">
             <span className="status-dot" />
-            <span>Qwen 3.5 4B</span>
+            <span>ShlepaAI · 0.1</span>
             <span className="chevron">⌄</span>
           </div>
           <div className="topbar-right">
@@ -129,7 +129,7 @@ export default function App() {
               <div className="eyebrow"><span /> ТВОЙ ЛОКАЛЬНЫЙ ИИ-ПОМОЩНИК</div>
               <h1>Привет! Я <span>Шлёпа.</span></h1>
               <p className="welcome-description">
-                Теперь я подключена к настоящей языковой модели. Напиши мне что-нибудь —
+                Я работаю на собственной языковой модели BebraStudio. Напиши мне что-нибудь —
                 и давай вместе разбираться, придумывать и создавать!
               </p>
               <div className="suggestion-grid">
@@ -143,7 +143,7 @@ export default function App() {
               </div>
               <div className="connection-note">
                 <span className="note-dot" />
-                Локальная модель Qwen 3.5 4B · Работает на твоём компьютере
+                Собственная модель ShlepaAI · PyTorch
               </div>
             </div>
           ) : (
