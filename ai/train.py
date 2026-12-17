@@ -78,11 +78,22 @@ def main():
         )
 
     tokenizer = CharacterTokenizer.from_text(text)
-    encoded = torch.tensor(tokenizer.encode(text), dtype=torch.long)
 
-    split_index = int(len(encoded) * 0.9)
-    train_data = encoded[:split_index]
-    val_data = encoded[split_index:]
+    # Делим корпус по абзацам, а не отрезаем последние 10% текста.
+    # Так диалоги из конца файла тоже попадают в обучающую выборку.
+    paragraphs = [part.strip() for part in text.split("\\n\\n") if part.strip()]
+    if len(paragraphs) < 2:
+        raise ValueError("Для разделения на обучение и проверку нужно минимум два абзаца.")
+
+    random.Random(42).shuffle(paragraphs)
+    val_count = max(1, int(len(paragraphs) * 0.1))
+    val_paragraphs = paragraphs[:val_count]
+    train_paragraphs = paragraphs[val_count:]
+
+    train_text = "\\n\\n".join(train_paragraphs)
+    val_text = "\\n\\n".join(val_paragraphs)
+    train_data = torch.tensor(tokenizer.encode(train_text), dtype=torch.long)
+    val_data = torch.tensor(tokenizer.encode(val_text), dtype=torch.long)
 
     config = ShlepaConfig()
     config.vocab_size = tokenizer.vocab_size
@@ -97,6 +108,8 @@ def main():
 
     print(f"Символов в корпусе: {len(text):,}")
     print(f"Размер словаря: {tokenizer.vocab_size}")
+    print(f"Абзацев для обучения: {len(train_paragraphs):,}")
+    print(f"Абзацев для проверки: {len(val_paragraphs):,}")
     print(f"Токенов для обучения: {len(train_data):,}")
     print(f"Токенов для проверки: {len(val_data):,}")
 
