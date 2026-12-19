@@ -267,6 +267,7 @@ def main():
         "train_documents": len(train_documents),
         "val_documents": len(val_documents),
         "vocab_size": vocab_size,
+        "tokenizer_sha256": sha256_bytes(TOKENIZER_FILE.read_bytes()),
         "total_tokens": total_tokens,
         "train_tokens": len(train_tensor),
         "val_tokens": len(val_tensor),
