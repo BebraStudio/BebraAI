@@ -33,6 +33,8 @@ LAST_CHECKPOINT = CHECKPOINT_DIR / "shlepa_sft_v1_last.pt"
 
 RESUME_FROM_LAST = False
 
+# Новый запуск с нуля не должен молча затирать существующие SFT-веса.
+# Если нужно продолжить обучение, включи RESUME_FROM_LAST.
 USE_AMP = True
 
 BATCH_SIZE = 4
@@ -88,6 +90,12 @@ def model_config_dict(config):
         "n_embd": config.n_embd,
         "dropout": config.dropout,
     }
+
+
+def tokenizer_fingerprint():
+    if not TOKENIZER_FILE.is_file():
+        raise FileNotFoundError(f"Tokenizer не найден: {TOKENIZER_FILE}")
+    return hashlib.sha256(TOKENIZER_FILE.read_bytes()).hexdigest()
 
 
 # ============================================================
@@ -700,6 +708,7 @@ def save_checkpoint(
         "base_checkpoint": str(BASE_CHECKPOINT),
 
         "tokenizer": str(TOKENIZER_FILE),
+        "tokenizer_sha256": tokenizer_fingerprint(),
 
         "torch_rng_state": torch.get_rng_state(),
 
@@ -741,6 +750,19 @@ def load_resume(
     if ckpt.get("config") != model_config_dict(config):
         raise ValueError(
             "Конфигурация checkpoint не совпадает с моделью."
+        )
+
+    saved_tokenizer_hash = ckpt.get("tokenizer_sha256")
+    current_tokenizer_hash = tokenizer_fingerprint()
+    if saved_tokenizer_hash and saved_tokenizer_hash != current_tokenizer_hash:
+        raise ValueError(
+            "Tokenizer SHA-256 не совпадает с SFT checkpoint. "
+            "Нельзя продолжать обучение с другим словарём."
+        )
+    if not saved_tokenizer_hash:
+        print(
+            "[WARNING] В старом checkpoint нет tokenizer_sha256. "
+            "Совместимость полного словаря проверить невозможно."
         )
 
     model.load_state_dict(
@@ -821,6 +843,22 @@ def main():
         if not path.is_file():
             raise FileNotFoundError(
                 f"Не найден обязательный файл: {path}"
+            )
+
+    # Не начинаем новый SFT поверх существующих результатов.
+    # Иначе стартовая оценка на шаге 0 перезапишет best/last.
+    if not RESUME_FROM_LAST:
+        existing = [
+            path for path in (BEST_CHECKPOINT, LAST_CHECKPOINT)
+            if path.exists()
+        ]
+        if existing:
+            names = ", ".join(path.name for path in existing)
+            raise FileExistsError(
+                "Найдены существующие SFT checkpoint-файлы: "
+                f"{names}. Они не будут перезаписаны. "
+                "Для продолжения включи RESUME_FROM_LAST=True "
+                "или сначала вручную сохрани старые файлы в другое место."
             )
 
     # --------------------------------------------------------
@@ -975,6 +1013,20 @@ def main():
             raise ValueError(
                 "Pretraining checkpoint несовместим "
                 "с текущей архитектурой."
+            )
+
+        base_tokenizer_hash = base.get("tokenizer_sha256")
+        current_tokenizer_hash = tokenizer_fingerprint()
+        if base_tokenizer_hash and base_tokenizer_hash != current_tokenizer_hash:
+            raise ValueError(
+                "Tokenizer SHA-256 не совпадает с pretrained checkpoint. "
+                "Обучение остановлено, чтобы не испортить модель."
+            )
+        if not base_tokenizer_hash:
+            print(
+                "[WARNING] В pretrained checkpoint нет tokenizer_sha256. "
+                "Полную совместимость словаря подтвердить нельзя; "
+                "перед обучением требуется отдельная проверка."
             )
 
         model.load_state_dict(
