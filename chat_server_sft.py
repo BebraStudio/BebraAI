@@ -21,13 +21,14 @@ CHECKPOINT_PATH = ROOT / "checkpoints" / "shlepa_sft_v1_best.pt"
 MAX_NEW_TOKENS = 100
 MAX_HISTORY_MESSAGES = 8
 
-# Диагностический режим: всегда выбираем самый вероятный токен.
-# После проверки можно вернуть sampling.
-USE_GREEDY_DECODING = True
+# Sampling обычно меньше зацикливается, чем чистый greedy decoding.
+USE_GREEDY_DECODING = False
 
 TEMPERATURE = 0.8
 TOP_K = 40
 TOP_P = 0.9
+REPETITION_PENALTY = 1.12
+REPETITION_CONTEXT = 64
 
 
 # ============================================================
@@ -255,7 +256,21 @@ def build_prompt(
 # SAMPLING
 # ============================================================
 
-def sample_next_token(logits):
+def sample_next_token(logits, context_tokens, special_tokens):
+
+    logits = logits.clone()
+
+    if REPETITION_PENALTY > 1.0:
+        recent_tokens = context_tokens[0, -REPETITION_CONTEXT:]
+        unique_tokens = set(recent_tokens.tolist())
+        excluded = set(special_tokens.values())
+
+        for token_id in unique_tokens - excluded:
+            value = logits[0, token_id]
+            if value < 0:
+                logits[0, token_id] = value * REPETITION_PENALTY
+            else:
+                logits[0, token_id] = value / REPETITION_PENALTY
 
     if USE_GREEDY_DECODING:
         return torch.argmax(
@@ -380,7 +395,9 @@ def generate_reply(
         logits, _ = model(context)
 
         next_token = sample_next_token(
-            logits[:, -1, :]
+            logits[:, -1, :],
+            context,
+            special_tokens,
         )
 
         token_id = next_token.item()
