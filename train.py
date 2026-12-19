@@ -458,6 +458,22 @@ def main():
             "Размер словаря не совпадает с metadata!"
         )
 
+    metadata_tokenizer_hash = metadata.get("tokenizer_sha256")
+    current_tokenizer_hash = tokenizer_fingerprint()
+    if metadata_tokenizer_hash:
+        if metadata_tokenizer_hash != current_tokenizer_hash:
+            raise ValueError(
+                "tokenizer.json отличается от токенизатора, "
+                "которым были подготовлены train.pt и val.pt."
+            )
+    elif not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+        raise RuntimeError(
+            "В metadata.json нет tokenizer_sha256. "
+            "Нельзя подтвердить, что train.pt/val.pt закодированы "
+            "текущим tokenizer.json. Пересобери датасет или явно "
+            "разреши legacy-файлы после ручной проверки."
+        )
+
     train_data = torch.load(
         TRAIN_FILE,
         map_location="cpu",
