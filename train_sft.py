@@ -33,6 +33,11 @@ LAST_CHECKPOINT = CHECKPOINT_DIR / "shlepa_sft_v1_last.pt"
 
 RESUME_FROM_LAST = False
 
+# Старые checkpoint без tokenizer_sha256 нельзя проверить автоматически.
+# Менять на True можно только после ручного подтверждения, что tokenizer.json
+# побайтно совпадает с файлом, использованным при исходном обучении.
+ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH = False
+
 # Новый запуск с нуля не должен молча затирать существующие SFT-веса.
 # Если нужно продолжить обучение, включи RESUME_FROM_LAST.
 USE_AMP = True
@@ -1023,10 +1028,17 @@ def main():
                 "Обучение остановлено, чтобы не испортить модель."
             )
         if not base_tokenizer_hash:
+            if not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+                raise RuntimeError(
+                    "В pretrained checkpoint нет tokenizer_sha256. "
+                    "Автоматически подтвердить совместимость словаря нельзя. "
+                    "Сначала вручную проверь tokenizer.json; только после "
+                    "этого можно установить "
+                    "ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH=True."
+                )
             print(
-                "[WARNING] В pretrained checkpoint нет tokenizer_sha256. "
-                "Полную совместимость словаря подтвердить нельзя; "
-                "перед обучением требуется отдельная проверка."
+                "[WARNING] Разрешён legacy checkpoint без tokenizer_sha256. "
+                "Совместимость словаря подтверждена вручную."
             )
 
         model.load_state_dict(
