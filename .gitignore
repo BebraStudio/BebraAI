@@ -155,3 +155,30 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local model checkpoints and weights (keep them out of Git)
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.gguf
+
+# Generated / large training artifacts
+ai_v2/data/processed/
+ai_v2/data/raw/pretrain/
+
+# Electron / Vite build output
+release/
+out/
+.vite/
+
+# Local backups
+ai-local-backup/
