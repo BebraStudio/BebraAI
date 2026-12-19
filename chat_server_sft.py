@@ -1,5 +1,6 @@
 import json
 import sys
+import hashlib
 from pathlib import Path
 
 import torch
@@ -40,6 +41,10 @@ def log(message):
 # ============================================================
 # TOKENIZER
 # ============================================================
+
+def tokenizer_fingerprint():
+    return hashlib.sha256(TOKENIZER_PATH.read_bytes()).hexdigest()
+
 
 def load_tokenizer():
     tokenizer_config = Tokenizer.from_file(
@@ -100,6 +105,20 @@ def load_shlepa():
             f"{tokenizer.get_vocab_size()} != {config.vocab_size}"
         )
 
+    checkpoint_tokenizer_hash = checkpoint.get("tokenizer_sha256")
+    current_tokenizer_hash = tokenizer_fingerprint()
+    if checkpoint_tokenizer_hash:
+        if checkpoint_tokenizer_hash != current_tokenizer_hash:
+            raise ValueError(
+                "Tokenizer SHA-256 does not match checkpoint. "
+                "The model and tokenizer may use different token IDs."
+            )
+    else:
+        log(
+            "WARNING: checkpoint has no tokenizer_sha256; "
+            "full tokenizer compatibility cannot be verified."
+        )
+
     model = ShlepaAI(config).to(device)
 
     model.load_state_dict(
@@ -110,6 +129,7 @@ def load_shlepa():
     model.eval()
 
     special_tokens = {
+        "pad": tokenizer.token_to_id("[PAD]"),
         "bos": tokenizer.token_to_id("[BOS]"),
         "eos": tokenizer.token_to_id("[EOS]"),
         "user": tokenizer.token_to_id("[USER]"),
@@ -121,6 +141,19 @@ def load_shlepa():
             raise ValueError(
                 f"Tokenizer has no special token: {name}"
             )
+
+    expected_special_ids = {
+        "pad": 0,
+        "bos": 2,
+        "eos": 3,
+        "user": 4,
+        "assistant": 5,
+    }
+    if special_tokens != expected_special_ids:
+        raise ValueError(
+            "Special token IDs differ from the expected model format: "
+            f"{special_tokens} != {expected_special_ids}"
+        )
 
     log(
         f"Model loaded. Parameters: "
@@ -336,6 +369,8 @@ def generate_reply(
         special_tokens["eos"],
         special_tokens["user"],
         special_tokens["assistant"],
+        special_tokens["bos"],
+        special_tokens["pad"],
     }
 
     for _ in range(MAX_NEW_TOKENS):
