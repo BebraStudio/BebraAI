@@ -33,7 +33,7 @@ RESUME_FROM_LAST = True
 
 # Разрешает использовать старые checkpoint без tokenizer_sha256
 # только после ручной проверки исходного tokenizer.json.
-ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH = False
+ALLOW_LEGACY_TOKENIZER_ARTIFACTS = False
 
 # Настройки обучения
 BATCH_SIZE = 4
@@ -288,11 +288,11 @@ def load_initial_weights(path, model, config, device):
         raise ValueError(
             "Tokenizer SHA-256 не совпадает с начальным checkpoint."
         )
-    if not saved_hash and not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+    if not saved_hash and not ALLOW_LEGACY_TOKENIZER_ARTIFACTS:
         raise RuntimeError(
             "В начальном checkpoint нет tokenizer_sha256. "
             "Проверь исходный tokenizer.json вручную или явно разреши "
-            "legacy checkpoint через ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH."
+            "legacy checkpoint через ALLOW_LEGACY_TOKENIZER_ARTIFACTS."
         )
 
     saved_config = checkpoint.get("config")
@@ -358,11 +358,11 @@ def load_training_checkpoint(
         raise ValueError(
             "Tokenizer SHA-256 не совпадает с checkpoint для продолжения."
         )
-    if not saved_hash and not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+    if not saved_hash and not ALLOW_LEGACY_TOKENIZER_ARTIFACTS:
         raise RuntimeError(
             "В checkpoint для продолжения нет tokenizer_sha256. "
             "Проверь исходный tokenizer.json вручную или явно разреши "
-            "legacy checkpoint через ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH."
+            "legacy checkpoint через ALLOW_LEGACY_TOKENIZER_ARTIFACTS."
         )
 
     expected_config = get_model_config(config)
@@ -466,7 +466,7 @@ def main():
                 "tokenizer.json отличается от токенизатора, "
                 "которым были подготовлены train.pt и val.pt."
             )
-    elif not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+    elif not ALLOW_LEGACY_TOKENIZER_ARTIFACTS:
         raise RuntimeError(
             "В metadata.json нет tokenizer_sha256. "
             "Нельзя подтвердить, что train.pt/val.pt закодированы "
