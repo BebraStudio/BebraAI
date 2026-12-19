@@ -27,35 +27,10 @@
   "build": {
     "appId": "ru.bebrastudio.bebraai",
     "productName": "Bebra AI",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "package.json"
-    ],
-    "extraResources": [
-      {
-        "from": "ai_v2",
-        "to": "ai_v2",
-        "filter": [
-          "**/*.py",
-          "**/__init__.py",
-          "tokenizer.json",
-          "!data/**",
-          "!checkpoints/**",
-          "!__pycache__/**"
-        ]
-      }
-    ],
+    "directories": { "output": "release" },
+    "files": ["dist/**/*", "electron/**/*", "package.json"],
     "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": ["x64"]
-        }
-      ]
+      "target": [{ "target": "nsis", "arch": ["x64"] }]
     },
     "nsis": {
       "oneClick": false,
