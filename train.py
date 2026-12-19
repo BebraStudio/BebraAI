@@ -1,6 +1,7 @@
 
 import json
 import math
+import hashlib
 from pathlib import Path
 
 import torch
@@ -201,6 +202,12 @@ def make_scheduler(optimizer):
     )
 
 
+def tokenizer_fingerprint():
+    if not TOKENIZER_FILE.is_file():
+        raise FileNotFoundError(f"Tokenizer не найден: {TOKENIZER_FILE}")
+    return hashlib.sha256(TOKENIZER_FILE.read_bytes()).hexdigest()
+
+
 def atomic_torch_save(payload, path):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = path.with_suffix(path.suffix + ".tmp")
@@ -229,6 +236,7 @@ def save_checkpoint(
         "config": get_model_config(config),
         "best_val_loss": best_val_loss,
         "tokenizer": str(TOKENIZER_FILE),
+        "tokenizer_sha256": tokenizer_fingerprint(),
         "training_config": {
             "batch_size": BATCH_SIZE,
             "grad_accum_steps": GRAD_ACCUM_STEPS,
