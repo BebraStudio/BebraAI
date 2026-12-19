@@ -31,6 +31,10 @@ INIT_CHECKPOINT = CHECKPOINT_DIR / "shlepa_pretrain_best.pt"
 # True — продолжить обучение из LAST_CHECKPOINT.
 RESUME_FROM_LAST = True
 
+# Разрешает использовать старые checkpoint без tokenizer_sha256
+# только после ручной проверки исходного tokenizer.json.
+ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH = False
+
 # Настройки обучения
 BATCH_SIZE = 4
 GRAD_ACCUM_STEPS = 4
@@ -278,6 +282,19 @@ def load_initial_weights(path, model, config, device):
             "В начальном checkpoint отсутствует model_state_dict."
         )
 
+    saved_hash = checkpoint.get("tokenizer_sha256")
+    current_hash = tokenizer_fingerprint()
+    if saved_hash and saved_hash != current_hash:
+        raise ValueError(
+            "Tokenizer SHA-256 не совпадает с начальным checkpoint."
+        )
+    if not saved_hash and not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+        raise RuntimeError(
+            "В начальном checkpoint нет tokenizer_sha256. "
+            "Проверь исходный tokenizer.json вручную или явно разреши "
+            "legacy checkpoint через ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH."
+        )
+
     saved_config = checkpoint.get("config")
 
     if saved_config is not None:
@@ -334,6 +351,19 @@ def load_training_checkpoint(
             raise ValueError(
                 f"В checkpoint отсутствует поле: {key}"
             )
+
+    saved_hash = checkpoint.get("tokenizer_sha256")
+    current_hash = tokenizer_fingerprint()
+    if saved_hash and saved_hash != current_hash:
+        raise ValueError(
+            "Tokenizer SHA-256 не совпадает с checkpoint для продолжения."
+        )
+    if not saved_hash and not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+        raise RuntimeError(
+            "В checkpoint для продолжения нет tokenizer_sha256. "
+            "Проверь исходный tokenizer.json вручную или явно разреши "
+            "legacy checkpoint через ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH."
+        )
 
     expected_config = get_model_config(config)
 
