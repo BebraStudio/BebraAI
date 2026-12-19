@@ -41,6 +41,10 @@ def parse_args():
         "--allow-below-target", action="store_true",
         help="Разрешить подготовку неполного корпуса для тестов. Не использовать для основного обучения.",
     )
+    parser.add_argument(
+        "--overwrite", action="store_true",
+        help="Разрешить замену существующих train.pt, val.pt и metadata.json. Перед использованием сохрани резервную копию.",
+    )
     return parser.parse_args()
 
 
@@ -216,6 +220,18 @@ def main():
         raise FileNotFoundError(f"Не найдена папка: {DATA_DIR}")
     if not TOKENIZER_FILE.exists():
         raise FileNotFoundError(f"Не найден токенизатор: {TOKENIZER_FILE}")
+
+    existing_outputs = [
+        path for path in (TRAIN_FILE, VAL_FILE, METADATA_FILE)
+        if path.exists()
+    ]
+    if existing_outputs and not args.overwrite:
+        names = ", ".join(path.name for path in existing_outputs)
+        raise FileExistsError(
+            f"Уже существуют обработанные файлы: {names}. "
+            "Они не будут перезаписаны. Сохрани резервную копию "
+            "и повтори запуск с --overwrite, если замена действительно нужна."
+        )
 
     tokenizer = Tokenizer.from_file(str(TOKENIZER_FILE))
     vocab_size = validate_tokenizer(tokenizer)
