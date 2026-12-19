@@ -765,9 +765,16 @@ def load_resume(
             "Нельзя продолжать обучение с другим словарём."
         )
     if not saved_tokenizer_hash:
+        if not ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH:
+            raise RuntimeError(
+                "В SFT checkpoint для продолжения нет tokenizer_sha256. "
+                "Сначала вручную проверь tokenizer.json; только после "
+                "этого можно установить "
+                "ALLOW_LEGACY_CHECKPOINT_WITHOUT_TOKENIZER_HASH=True."
+            )
         print(
-            "[WARNING] В старом checkpoint нет tokenizer_sha256. "
-            "Совместимость полного словаря проверить невозможно."
+            "[WARNING] Разрешён legacy SFT checkpoint без tokenizer_sha256. "
+            "Совместимость словаря подтверждена вручную."
         )
 
     model.load_state_dict(
