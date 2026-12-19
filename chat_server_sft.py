@@ -261,16 +261,32 @@ def sample_next_token(logits, context_tokens, special_tokens):
     logits = logits.clone()
 
     if REPETITION_PENALTY > 1.0:
-        recent_tokens = context_tokens[0, -REPETITION_CONTEXT:]
-        unique_tokens = set(recent_tokens.tolist())
-        excluded = set(special_tokens.values())
+        recent_tokens = torch.unique(
+            context_tokens[0, -REPETITION_CONTEXT:]
+        )
 
-        for token_id in unique_tokens - excluded:
-            value = logits[0, token_id]
-            if value < 0:
-                logits[0, token_id] = value * REPETITION_PENALTY
-            else:
-                logits[0, token_id] = value / REPETITION_PENALTY
+        for special_id in special_tokens.values():
+            recent_tokens = recent_tokens[
+                recent_tokens != special_id
+            ]
+
+        if recent_tokens.numel() > 0:
+            recent_logits = logits[0].index_select(
+                0,
+                recent_tokens,
+            )
+
+            adjusted_logits = torch.where(
+                recent_logits < 0,
+                recent_logits * REPETITION_PENALTY,
+                recent_logits / REPETITION_PENALTY,
+            )
+
+            logits[0].index_copy_(
+                0,
+                recent_tokens,
+                adjusted_logits,
+            )
 
     if USE_GREEDY_DECODING:
         return torch.argmax(
