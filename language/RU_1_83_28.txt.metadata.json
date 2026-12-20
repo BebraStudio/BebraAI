@@ -1,0 +1,12 @@
+{
+    "title": "Russian Learner Translator Corpus",
+    "author": "Kunilovskaya, Kutuzov и участники RusLTC",
+    "source": "https://rus-ltc.org/static/download/rltc.tar.gz",
+    "license": "CC BY-SA 4.0",
+    "category": "language",
+    "archive_member": "rltc/RU_1_83_28.txt",
+    "downloaded_at": "2026-12-17T19:08:10.052050+00:00",
+    "characters": 2458,
+    "sha256": "320bbc6a1e6c6491019ded74c5fc15734382f3fc0f8209290066f24905c60b23",
+    "language_check": "preliminary Cyrillic ratio"
+}
