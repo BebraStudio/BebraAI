@@ -14,7 +14,7 @@ py -3.15 -m engine.data.build_dataset --level starter --target 1000
 py -3.15 -m engine.data.build_dialogues --target 1000
 ```
 
-Output is written locally under `data/sft/` and is not committed.
+The current reviewed conversation bank contains 22 hand-written dialogue seeds across everyday chat, technology, programming, math, conversation skills, science, and creative prompts. The builder copies these complete dialogues; it does not multiply them into fake unique examples. Output is written locally under `data/sft/` and is not committed.
 
 ## What the factory guarantees
 
