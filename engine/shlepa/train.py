@@ -131,8 +131,8 @@ def evaluate(model, loader, device, use_fp16):
 def main():
     parser = argparse.ArgumentParser(description="Train Shlepa from scratch")
     parser.add_argument("--tokenizer", type=Path, required=True)
-    parser.add_argument("--train", type=Path, required=True)
-    parser.add_argument("--validation", type=Path, required=True)
+    parser.add_argument("--train", type=Path, action="append", required=True, help="Training JSONL; repeat to combine datasets")
+    parser.add_argument("--validation", type=Path, action="append", required=True, help="Validation JSONL; repeat to combine datasets")
     parser.add_argument("--output", type=Path, default=Path("runs/shlepa-first"))
     parser.add_argument("--steps", type=int, default=1000)
     parser.add_argument("--batch-size", type=int, default=2)
@@ -152,8 +152,8 @@ def main():
         torch.cuda.manual_seed_all(args.seed)
 
     tokenizer = ShlepaTokenizer.from_file(args.tokenizer)
-    train_records = load_jsonl(args.train)
-    validation_records = load_jsonl(args.validation)
+    train_records = [record for path in args.train for record in load_jsonl(path)]
+    validation_records = [record for path in args.validation for record in load_jsonl(path)]
     train_data = ConversationDataset(train_records, tokenizer, args.max_seq_len)
     validation_data = ConversationDataset(validation_records, tokenizer, args.max_seq_len)
 
