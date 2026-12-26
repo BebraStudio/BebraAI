@@ -1,4 +1,8 @@
+import json
+
+from engine.data import collect_corpus
 from engine.data.collect_corpus import (
+    api_request,
     is_child_page,
     is_retryable_api_error,
     is_russian_text,
@@ -55,3 +59,27 @@ def test_retryable_api_error_does_not_retry_permanent_api_errors():
         "error": {"code": "unknown_action"}
     })
     assert not is_retryable_api_error({})
+
+
+
+def test_api_request_uses_post_for_long_parameters(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b'{"query": {"pages": []}}'
+
+    def fake_urlopen(request, timeout):
+        assert request.full_url == collect_corpus.API_URL
+        assert request.get_method() == "POST"
+        assert b"titles=" in request.data
+        assert timeout == 40
+        return FakeResponse()
+
+    monkeypatch.setattr(collect_corpus.urllib.request, "urlopen", fake_urlopen)
+    payload = api_request({"action": "query", "titles": "A|B|C", "prop": "info"})
+    assert payload == {"query": {"pages": []}}
