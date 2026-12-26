@@ -106,3 +106,53 @@ def test_collector_keeps_trying_candidates_after_rejected_pages(tmp_path, monkey
     assert stats["rejected"] == 2
     assert (tmp_path / "test_3.txt").exists()
     assert (tmp_path / "test_4.txt").exists()
+
+
+def test_collector_reports_rejection_reasons_and_accepted_characters(tmp_path, monkeypatch):
+    monkeypatch.setattr(collect_multisource, "SOURCES", {
+        "test": {
+            "name": "Test source",
+            "api": "https://example.test/api.php",
+            "queries": ["test"],
+            "license_note": "test license",
+        }
+    })
+    monkeypatch.setattr(
+        collect_multisource, "search_pages",
+        lambda *args: [{"pageid": page_id, "ns": 0} for page_id in range(1, 5)],
+    )
+
+    extracts = {
+        1: "",
+        2: "Короткий текст",
+        3: "This is a sufficiently long English-only article. " * 10,
+        4: "Это достаточно длинный русский учебный текст. " * 10,
+    }
+
+    def fake_fetch_pages(api_url, page_ids, timeout, retries):
+        return [
+            {
+                "pageid": page_id,
+                "title": f"Page {page_id}",
+                "extract": extracts[page_id],
+                "fullurl": f"https://example.test/wiki/{page_id}",
+            }
+            for page_id in page_ids
+        ]
+
+    monkeypatch.setattr(collect_multisource, "fetch_pages", fake_fetch_pages)
+    stats = collect_multisource.collect(
+        tmp_path, max_pages=1, limit_per_query=4, min_chars=100,
+        timeout=1, retries=1,
+    )
+
+    assert stats["downloaded"] == 1
+    assert stats["rejected"] == 3
+    assert stats["rejection_reasons"] == {
+        "empty": 1, "too_short": 1, "non_russian": 1,
+    }
+    assert stats["accepted_characters"] == len(extracts[4])
+    source_stats = stats["source_stats"]["test"]
+    assert source_stats["accepted_characters"] == len(extracts[4])
+    assert source_stats["rejection_reasons"] == stats["rejection_reasons"]
+
