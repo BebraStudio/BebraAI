@@ -71,3 +71,12 @@ def test_all_curated_starter_dialogues_pass_quality_checks():
     assert len(dialogues) == 12
     assert not rejected
     assert all(validate_record(record)[0] for record in dialogues)
+
+
+def test_validator_allows_short_technical_terms_and_math_answers():
+    from engine.data.quality import is_reasonable_text
+
+    assert is_reasonable_text("Python.")
+    assert is_reasonable_text("8 × 7 = 56.")
+    assert is_reasonable_text("Например, Chrome, Firefox, Edge и Safari.")
+    assert not is_reasonable_text("Hello there, how are you?")
