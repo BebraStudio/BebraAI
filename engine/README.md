@@ -27,3 +27,15 @@ Put UTF-8 .txt files in a corpus folder and run:
 python -m engine.shlepa.train_tokenizer --input data/corpus --output engine/artifacts/tokenizer.json
 
 The BPE tokenizer is trained on your own text. No pretrained model or tokenizer is used.
+
+## Dataset factory
+
+The first Russian starter SFT dataset builder lives in `engine/data/`.
+
+Run from the repository root:
+
+```powershell
+py -3.15 -m engine.data.build_dataset --level starter --target 1000
+```
+
+See `engine/data/README.md` for the output format, limitations, and custom seed format. Generated datasets are local and ignored by Git.
