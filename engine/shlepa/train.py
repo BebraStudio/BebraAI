@@ -189,61 +189,51 @@ def main():
     best_validation = float("inf")
     step = 0
     model.train()
+    train_iterator = iter(train_loader)
     while step < args.steps:
-        for batch_index, (input_ids, targets) in enumerate(train_loader):
+        optimizer.zero_grad(set_to_none=True)
+        for _ in range(args.grad_accum):
+            try:
+                input_ids, targets = next(train_iterator)
+            except StopIteration:
+                train_iterator = iter(train_loader)
+                input_ids, targets = next(train_iterator)
             input_ids = input_ids.to(device)
             targets = targets.to(device)
-            optimizer.zero_grad(set_to_none=True)
-            group_batches = min(args.grad_accum, len(train_loader) - batch_index)
-            for micro_index in range(group_batches):
-                if micro_index:
-                    input_ids, targets = next(batch_iterator)
-                    input_ids = input_ids.to(device)
-                    targets = targets.to(device)
-                context = (
-                    torch.autocast(device_type="cuda", dtype=torch.float16)
-                    if use_fp16 else nullcontext()
-                )
-                with context:
-                    _, loss = model(input_ids, targets)
-                    scaled_loss = loss / group_batches
-                scaler.scale(scaled_loss).backward()
-                if micro_index == 0:
-                    batch_iterator = iter(train_loader)
-                    # The first batch was already consumed by the outer iterator.
-                    # Rebuild a deterministic cycle without repeating it.
-                    batch_iterator = iter(train_loader)
-                    for _ in range(batch_index + 1):
-                        next(batch_iterator)
-            scaler.unscale_(optimizer)
-            clip_grad_norm_(model.parameters(), 1.0)
-            scaler.step(optimizer)
-            scaler.update()
-            step += 1
+            context = (
+                torch.autocast(device_type="cuda", dtype=torch.float16)
+                if use_fp16 else nullcontext()
+            )
+            with context:
+                _, loss = model(input_ids, targets)
+                scaled_loss = loss / args.grad_accum
+            scaler.scale(scaled_loss).backward()
 
-            if step % args.eval_every == 0 or step == args.steps:
-                validation_loss = evaluate(
-                    model, validation_loader, device, use_fp16
-                )
-                print(f"step {step}/{args.steps} | validation loss {validation_loss:.4f}")
-                checkpoint = {
-                    "config": config.to_dict(),
-                    "model": model.state_dict(),
-                    "optimizer": optimizer.state_dict(),
-                    "step": step,
-                    "validation_loss": validation_loss,
-                    "tokenizer": str(args.tokenizer),
-                    "seed": args.seed,
-                }
-                torch.save(checkpoint, args.output / "latest.pt")
-                if validation_loss < best_validation:
-                    best_validation = validation_loss
-                    torch.save(checkpoint, args.output / "best.pt")
-                model.train()
-            if step >= args.steps:
-                break
-        if len(train_loader) == 0:
-            raise RuntimeError("Training dataset produced no batches")
+        scaler.unscale_(optimizer)
+        clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(optimizer)
+        scaler.update()
+        step += 1
+
+        if step % args.eval_every == 0 or step == args.steps:
+            validation_loss = evaluate(
+                model, validation_loader, device, use_fp16
+            )
+            print(f"step {step}/{args.steps} | validation loss {validation_loss:.4f}")
+            checkpoint = {
+                "config": config.to_dict(),
+                "model": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "step": step,
+                "validation_loss": validation_loss,
+                "tokenizer": str(args.tokenizer),
+                "seed": args.seed,
+            }
+            torch.save(checkpoint, args.output / "latest.pt")
+            if validation_loss < best_validation:
+                best_validation = validation_loss
+                torch.save(checkpoint, args.output / "best.pt")
+            model.train()
 
     print(f"Training finished. Best validation loss: {best_validation:.4f}")
     print(f"Checkpoints: {args.output.resolve()}")
