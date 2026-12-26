@@ -31,9 +31,9 @@ LICENSE_NOTE = (
 
 
 def normalize_text(text: str) -> str:
-    text = text.replace("\\r\\n", "\\n").replace("\\r", "\\n")
-    text = re.sub(r"[ \\t]+", " ", text)
-    text = re.sub(r"\\n{3,}", "\\n\\n", text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
 
@@ -46,7 +46,7 @@ def is_russian_text(text: str, minimum_ratio: float = 0.25) -> bool:
 
 
 def text_hash(text: str) -> str:
-    normalized = re.sub(r"\\s+", " ", text).casefold().strip()
+    normalized = re.sub(r"\s+", " ", text).casefold().strip()
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -158,7 +158,7 @@ def collect(
             continue
         known_hashes.add(digest)
         filename = f"wikisource_{page_id}.txt"
-        (output / filename).write_text(text + "\\n", encoding="utf-8")
+        (output / filename).write_text(text + "\n", encoding="utf-8")
         url = page.get("fullurl") or (
             "https://ru.wikisource.org/wiki/"
             + urllib.parse.quote(title.replace(" ", "_"), safe="()")
@@ -177,7 +177,7 @@ def collect(
         added += 1
 
     manifest_path.write_text(
-        "".join(json.dumps(item, ensure_ascii=False) + "\\n"
+        "".join(json.dumps(item, ensure_ascii=False) + "\n"
                 for _, item in sorted(manifest.items(), key=lambda pair: int(pair[0]))),
         encoding="utf-8",
     )
@@ -219,7 +219,7 @@ def main() -> None:
         min_chars=args.min_chars,
         delay=args.delay,
     )
-    print("\\nCorpus collection finished")
+    print("\nCorpus collection finished")
     for key, value in stats.items():
         print(f"{key}: {value}")
     print(f"Output: {args.output.resolve()}")
