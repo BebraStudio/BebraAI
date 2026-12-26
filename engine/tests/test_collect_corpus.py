@@ -1,4 +1,10 @@
-from engine.data.collect_corpus import is_russian_text, normalize_text, text_hash
+from engine.data.collect_corpus import (
+    is_child_page,
+    is_russian_text,
+    is_toc_like,
+    normalize_text,
+    text_hash,
+)
 
 
 def test_normalize_text_collapses_whitespace():
@@ -12,3 +18,24 @@ def test_russian_text_filter_accepts_cyrillic_and_rejects_english():
 
 def test_text_hash_ignores_whitespace_and_case():
     assert text_hash("Привет  мир") == text_hash("ПРИВЕТ\nМИР")
+
+
+def test_is_child_page_only_matches_work_subpages():
+    assert is_child_page("Книга", "Книга/Глава 1")
+    assert not is_child_page("Книга", "Другая книга/Глава 1")
+    assert not is_child_page("Книга", "Книга о природе")
+
+
+def test_toc_detector_rejects_heading_lists():
+    toc = "Введение\nГлава первая\nГлава вторая\nИстория\nЗаключение\nПримечания"
+    assert is_toc_like(toc)
+
+
+def test_toc_detector_keeps_prose():
+    prose = (
+        "Это первая большая фраза о природе и её удивительных явлениях. "
+        "Здесь продолжается объяснение причин и последствий. "
+        "Учёные исследуют эти процессы уже много лет. "
+        "Полученные результаты помогают лучше понять окружающий мир."
+    )
+    assert not is_toc_like(prose)
