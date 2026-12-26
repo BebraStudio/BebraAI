@@ -20,8 +20,10 @@ It writes its own `manifest_multisource.jsonl`, keeping source/page IDs
 namespaced (for example `wikipedia:123`) so IDs cannot collide with the
 existing Wikisource manifest. Existing text files and manifests are preserved.
 The default request timeout is 15 seconds and the default is two attempts per
-request. After two consecutive failed searches, the collector abandons that
-source and moves to the next one. The page budget is divided across available
+request. Requests are spaced at least three seconds apart. Temporary failures
+use a conservative backoff (15 seconds, then 30 seconds, capped at 120 seconds)
+and honor a longer server-provided `Retry-After` value. After two consecutive
+failed searches, the collector abandons that source and moves to the next one. The page budget is divided across available
 sources so the first source cannot consume the entire run. A failed page batch
 is skipped; collection continues.
 
