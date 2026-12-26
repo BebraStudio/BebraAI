@@ -5,12 +5,21 @@ from engine.data.build_dialogues import build_dialogues, load_dialogue_seeds, sp
 from engine.data.quality import validate_record
 
 
+DEFAULT_SEEDS = Path("engine/data/dialogue_seeds.json")
+
+
 def test_curated_dialogues_are_valid_and_multiturn():
-    seeds = load_dialogue_seeds(Path("engine/data/dialogue_seeds.json"))
+    seeds = load_dialogue_seeds(DEFAULT_SEEDS)
     records, _ = build_dialogues(seeds, 100, random.Random(7))
-    assert len(records) >= 2
+    assert len(records) >= 20
     assert all(len(record["messages"]) >= 4 for record in records)
     assert all(validate_record(record)[0] for record in records)
+
+
+def test_dialogue_bank_covers_multiple_conversation_topics():
+    seeds = load_dialogue_seeds(DEFAULT_SEEDS)
+    categories = {seed["category"] for seed in seeds}
+    assert {"everyday_chat", "technology", "programming", "math", "conversation_skills", "creative"} <= categories
 
 
 def test_dialogue_split_has_no_seed_leakage():
