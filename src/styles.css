@@ -1,7 +1,6 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
 
 :root {
-  font-family: "DM Sans", "Segoe UI", sans-serif;
+  font-family: "Segoe UI", system-ui, sans-serif;
   color: #f3f5f8;
   background: #11151d;
   font-synthesis: none;
@@ -32,7 +31,7 @@ button { color: inherit; }
   color: white; background: linear-gradient(140deg, var(--blue) 0 55%, var(--red) 56% 100%);
   box-shadow: 0 5px 18px #2478db35;
 }
-.brand-name { font: 800 14px "Manrope", "Segoe UI", sans-serif; letter-spacing: 1.6px; }
+.brand-name { font: 800 14px "Segoe UI", system-ui, sans-serif; letter-spacing: 1.6px; }
 .brand-caption { margin-top: 2px; color: #8490a2; font-size: 9px; font-weight: 700; letter-spacing: 1.45px; }
 .icon-button { border: 0; background: transparent; color: #8792a3; cursor: pointer; }
 .sidebar-toggle { margin-left: auto; }
@@ -70,7 +69,7 @@ button { color: inherit; }
 .welcome { width: min(100%, 620px); margin: auto; padding-bottom: 34px; }
 .welcome-icon { width: 53px; height: 53px; display: grid; place-items: center; margin-bottom: 28px; border: 1px solid #345b83; border-radius: 16px; background: linear-gradient(145deg, #1d3857, #252b3a); color: #8dc4ff; box-shadow: 0 10px 35px #0a0f18; }
 .eyebrow { color: #8495aa; font-size: 9px; font-weight: 700; letter-spacing: 1.7px; }
-h1 { margin: 12px 0 10px; font: 800 clamp(30px, 4vw, 43px) "Manrope", "Segoe UI", sans-serif; letter-spacing: -1.7px; }
+h1 { margin: 12px 0 10px; font: 800 clamp(30px, 4vw, 43px) "Segoe UI", system-ui, sans-serif; letter-spacing: -1.7px; }
 h1 span { color: #65a9f2; }
 .welcome-copy { margin: 0; color: #9aa6b7; font-size: 13px; line-height: 1.8; }
 .notice-card { position: relative; display: flex; align-items: flex-start; gap: 13px; margin-top: 34px; padding: 17px 18px; border: 1px solid #344052; border-radius: 11px; background: #171f2b; }
