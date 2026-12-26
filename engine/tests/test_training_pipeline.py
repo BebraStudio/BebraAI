@@ -41,18 +41,46 @@ def test_collate_pads_inputs_and_masks_padding():
     assert targets.tolist() == [[-100, 8, 9], [-100, 7, -100]]
 
 
+def _write_dataset(path: Path, messages: list[dict]) -> None:
+    path.write_text(
+        json.dumps({"messages": messages}, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+
 def test_prepare_corpus_exports_unique_utf8_messages(tmp_path: Path):
     source = tmp_path / "train.jsonl"
-    source.write_text(json.dumps({
-        "messages": [
-            {"role": "user", "content": "Привет!"},
-            {"role": "assistant", "content": "Здравствуй!"},
-            {"role": "user", "content": "Привет!"},
-        ]
-    }, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_dataset(source, [
+        {"role": "user", "content": "Привет!"},
+        {"role": "assistant", "content": "Здравствуй!"},
+        {"role": "user", "content": "Привет!"},
+    ])
     output = tmp_path / "corpus"
     files, messages = prepare_corpus([source], output)
     assert files == 1
     assert messages == 2
-    content = (output / "train.txt").read_text(encoding="utf-8")
+    content = (output / "corpus.txt").read_text(encoding="utf-8")
     assert "Привет!" in content and "Здравствуй!" in content
+
+
+def test_prepare_corpus_combines_datasets_with_same_filename(tmp_path: Path):
+    conversations = tmp_path / "conversations" / "train.jsonl"
+    starter = tmp_path / "starter" / "train.jsonl"
+    conversations.parent.mkdir()
+    starter.parent.mkdir()
+    _write_dataset(conversations, [
+        {"role": "user", "content": "Сообщение из диалогов"},
+    ])
+    _write_dataset(starter, [
+        {"role": "assistant", "content": "Сообщение из стартового набора"},
+    ])
+
+    output = tmp_path / "corpus"
+    files, messages = prepare_corpus([conversations, starter], output)
+
+    assert files == 1
+    assert messages == 2
+    content = (output / "corpus.txt").read_text(encoding="utf-8")
+    assert "Сообщение из диалогов" in content
+    assert "Сообщение из стартового набора" in content
+    assert len(list(output.glob("*.txt"))) == 1
