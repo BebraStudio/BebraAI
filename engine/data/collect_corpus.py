@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import re
+from html.parser import HTMLParser
 import time
 import urllib.error
 import urllib.parse
@@ -156,6 +157,86 @@ def search_page_ids(query: str, limit: int, delay: float) -> list[dict[str, Any]
     return results
 
 
+class _PageTextParser(HTMLParser):
+    """Extract readable text from MediaWiki's rendered page HTML."""
+
+    BLOCK_TAGS = {
+        "p", "br", "div", "section", "h1", "h2", "h3", "h4", "h5",
+        "li", "tr", "blockquote",
+    }
+    SKIP_TAGS = {"script", "style", "noscript"}
+    SKIP_CLASSES = {
+        "mw-editsection", "reference", "mw-references-wrap", "navbox",
+        "catlinks", "printfooter", "metadata", "toc",
+    }
+    VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img",
+                 "input", "link", "meta", "param", "source", "track", "wbr"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.stack: list[tuple[str, bool]] = []
+        self.content_depth: int | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attrs_dict = dict(attrs)
+        classes = set((attrs_dict.get("class") or "").split())
+        parent_skipping = any(skipping for _, skipping in self.stack)
+        skipping = parent_skipping or tag in self.SKIP_TAGS or bool(classes & self.SKIP_CLASSES)
+        if tag not in self.VOID_TAGS:
+            self.stack.append((tag, skipping))
+        if "mw-parser-output" in classes and self.content_depth is None:
+            self.content_depth = len(self.stack)
+        if self.content_depth is not None and len(self.stack) >= self.content_depth and not skipping:
+            if tag in self.BLOCK_TAGS:
+                self.parts.append("\\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.content_depth is not None and self.stack:
+            if len(self.stack) >= self.content_depth:
+                if not any(skipping for _, skipping in self.stack):
+                    self.parts.append("\\n")
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+        if self.content_depth is not None and len(self.stack) < self.content_depth:
+            self.content_depth = None
+
+    def handle_data(self, data: str) -> None:
+        if self.content_depth is None:
+            return
+        if any(skipping for _, skipping in self.stack):
+            return
+        value = data.strip()
+        if value:
+            self.parts.append(value + " ")
+
+
+def html_to_text(html: str) -> str:
+    """Convert rendered MediaWiki HTML into clean plain text."""
+    parser = _PageTextParser()
+    parser.feed(html)
+    parser.close()
+    return normalize_text("".join(parser.parts))
+
+
+def fetch_rendered_page_text(page_id: int) -> str:
+    """Fetch a fully rendered page; Wikisource TextExtracts may return empty extracts."""
+    payload = api_request({
+        "action": "parse",
+        "pageid": page_id,
+        "prop": "text",
+        "disableeditsection": 1,
+        "disabletoc": 1,
+    })
+    parsed = payload.get("parse", {})
+    rendered = parsed.get("text", "")
+    if isinstance(rendered, dict):
+        rendered = rendered.get("*", "")
+    return html_to_text(str(rendered))
+
+
 def fetch_page_details(page_ids: list[int], delay: float) -> list[dict[str, Any]]:
     pages: list[dict[str, Any]] = []
     for start in range(0, len(page_ids), 20):
@@ -163,9 +244,7 @@ def fetch_page_details(page_ids: list[int], delay: float) -> list[dict[str, Any]
         payload = api_request({
             "action": "query",
             "pageids": "|".join(str(page_id) for page_id in batch),
-            "prop": "extracts|info|links",
-            "explaintext": 1,
-            "exsectionformat": "plain",
+            "prop": "info|links",
             "inprop": "url",
             "plnamespace": 0,
             "pllimit": "max",
@@ -215,6 +294,8 @@ def collect(
 
     root_ids = [page_id for page_id in roots if str(page_id) not in manifest]
     root_pages = fetch_page_details(root_ids, delay) if root_ids else []
+    for page in root_pages:
+        page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
 
     # Follow only child pages under a work's title, such as Book/Chapter.
     child_title_to_parent: dict[str, str] = {}
@@ -249,6 +330,8 @@ def collect(
     remaining = max(0, max_pages - len(root_pages))
     child_ids = list(child_to_parent)[:remaining]
     child_pages = fetch_page_details(child_ids, delay) if child_ids else []
+    for page in child_pages:
+        page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
     pages = [(page, None) for page in root_pages]
     pages.extend((page, child_to_parent.get(int(page.get("pageid", 0)))) for page in child_pages)
 
