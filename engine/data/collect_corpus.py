@@ -1,8 +1,7 @@
-"""Collect Russian texts from Wikisource for a locally auditable pretraining corpus.
+"""Collect Russian works and their Wikisource subpages for pretraining.
 
-The collector preserves source URLs and license-review notes. It does not claim
-that every individual work is public domain: review each page's rights notice
-before redistributing a corpus or model.
+The collector follows only same-work subpages (Parent title/Chapter), not every
+outgoing link, to avoid accidentally crawling unrelated references.
 """
 from __future__ import annotations
 
@@ -18,15 +17,14 @@ from typing import Any
 
 API_URL = "https://ru.wikisource.org/w/api.php"
 DEFAULT_QUERIES = [
-    "наука", "история", "география", "математика", "физика",
-    "биология", "астрономия", "техника", "философия", "экономика",
-    "языкознание", "образование",
+    "научно-популярная литература", "учебник физика", "учебник математика",
+    "биология", "география", "астрономия", "история науки",
+    "техника", "лингвистика", "естествознание",
 ]
-USER_AGENT = "BebraAI-CorpusBuilder/0.1 (local educational project)"
+USER_AGENT = "BebraAI-CorpusBuilder/0.2 (local educational project)"
 LICENSE_NOTE = (
-    "Wikisource content is generally public domain or available under free "
-    "licenses such as CC BY-SA; verify the individual page's rights notice. "
-    "Preserve attribution and comply with the applicable license."
+    "Check the individual Wikisource page's rights notice. Preserve attribution "
+    "and comply with the applicable license, including share-alike terms."
 )
 
 
@@ -50,7 +48,24 @@ def text_hash(text: str) -> str:
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
-def api_request(params: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
+def is_toc_like(text: str) -> bool:
+    """Reject obvious contents pages that are mostly short heading-like lines."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) < 5:
+        return False
+    short_lines = sum(len(line) <= 100 for line in lines)
+    sentence_lines = sum(bool(re.search(r"[.!?…][»”)]?$", line)) for line in lines)
+    return short_lines / len(lines) >= 0.85 and sentence_lines / len(lines) < 0.15
+
+
+def is_child_page(parent_title: str, child_title: str) -> bool:
+    """Only follow subpages belonging to the selected work."""
+    parent = parent_title.replace("_", " ").rstrip("/")
+    child = child_title.replace("_", " ")
+    return child.startswith(parent + "/")
+
+
+def api_request(params: dict[str, Any], timeout: int = 40) -> dict[str, Any]:
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": 2})
     request = urllib.request.Request(
         f"{API_URL}?{query}",
@@ -69,12 +84,8 @@ def search_page_ids(query: str, limit: int, delay: float) -> list[dict[str, Any]
     while len(results) < limit:
         batch_size = min(50, limit - len(results))
         payload = api_request({
-            "action": "query",
-            "list": "search",
-            "srsearch": query,
-            "srnamespace": 0,
-            "srlimit": batch_size,
-            "sroffset": offset,
+            "action": "query", "list": "search", "srsearch": query,
+            "srnamespace": 0, "srlimit": batch_size, "sroffset": offset,
         })
         batch = payload.get("query", {}).get("search", [])
         if not batch:
@@ -87,17 +98,19 @@ def search_page_ids(query: str, limit: int, delay: float) -> list[dict[str, Any]
     return results
 
 
-def fetch_page_texts(page_ids: list[int], delay: float) -> list[dict[str, Any]]:
+def fetch_page_details(page_ids: list[int], delay: float) -> list[dict[str, Any]]:
     pages: list[dict[str, Any]] = []
     for start in range(0, len(page_ids), 20):
         batch = page_ids[start:start + 20]
         payload = api_request({
             "action": "query",
             "pageids": "|".join(str(page_id) for page_id in batch),
-            "prop": "extracts|info",
+            "prop": "extracts|info|links",
             "explaintext": 1,
             "exsectionformat": "plain",
             "inprop": "url",
+            "plnamespace": 0,
+            "pllimit": "max",
         })
         pages.extend(payload.get("query", {}).get("pages", []))
         if start + 20 < len(page_ids):
@@ -124,19 +137,39 @@ def collect(
             except (json.JSONDecodeError, KeyError, TypeError):
                 continue
 
-    candidates: dict[int, dict[str, Any]] = {}
+    roots: dict[int, dict[str, Any]] = {}
     for query in queries:
         print(f"Search: {query}")
         for item in search_page_ids(query, limit_per_query, delay):
             if item.get("ns") == 0:
-                candidates[int(item["pageid"])] = item
-            if len(candidates) >= max_pages:
+                roots[int(item["pageid"])] = item
+            if len(roots) >= max_pages:
                 break
-        if len(candidates) >= max_pages:
+        if len(roots) >= max_pages:
             break
 
-    page_ids = [page_id for page_id in candidates if str(page_id) not in manifest]
-    pages = fetch_page_texts(page_ids, delay) if page_ids else []
+    root_ids = [page_id for page_id in roots if str(page_id) not in manifest]
+    root_pages = fetch_page_details(root_ids, delay) if root_ids else []
+
+    # Follow only child pages under a work's title, such as Book/Chapter.
+    child_to_parent: dict[int, str] = {}
+    root_titles = {str(page.get("title", "")) for page in root_pages}
+    for page in root_pages:
+        parent_title = str(page.get("title", ""))
+        for link in page.get("links", []):
+            child_title = str(link.get("title", ""))
+            if child_title in root_titles or not is_child_page(parent_title, child_title):
+                continue
+            child_id = link.get("pageid")
+            if child_id is not None and str(child_id) not in manifest:
+                child_to_parent[int(child_id)] = parent_title
+
+    remaining = max(0, max_pages - len(root_pages))
+    child_ids = list(child_to_parent)[:remaining]
+    child_pages = fetch_page_details(child_ids, delay) if child_ids else []
+    pages = [(page, None) for page in root_pages]
+    pages.extend((page, child_to_parent.get(int(page.get("pageid", 0)))) for page in child_pages)
+
     known_hashes: set[str] = set()
     for path in output.glob("*.txt"):
         try:
@@ -144,13 +177,17 @@ def collect(
         except (OSError, UnicodeError):
             continue
 
-    added = duplicates = rejected = 0
-    for page in pages:
+    added = duplicates = rejected = toc_rejected = 0
+    for page, parent_title in pages:
         page_id = int(page.get("pageid", 0))
         title = str(page.get("title", "")).strip()
         text = normalize_text(str(page.get("extract", "")))
         if len(text) < min_chars or not is_russian_text(text):
             rejected += 1
+            continue
+        if is_toc_like(text):
+            rejected += 1
+            toc_rejected += 1
             continue
         digest = text_hash(text)
         if digest in known_hashes:
@@ -161,7 +198,7 @@ def collect(
         (output / filename).write_text(text + "\n", encoding="utf-8")
         url = page.get("fullurl") or (
             "https://ru.wikisource.org/wiki/"
-            + urllib.parse.quote(title.replace(" ", "_"), safe="()")
+            + urllib.parse.quote(title.replace(" ", "_"), safe="()/")
         )
         manifest[str(page_id)] = {
             "pageid": page_id,
@@ -171,6 +208,7 @@ def collect(
             "sha256": digest,
             "characters": len(text),
             "source": "Russian Wikisource",
+            "parent_work": parent_title,
             "license_note": LICENSE_NOTE,
             "license_review_required": True,
         }
@@ -182,12 +220,16 @@ def collect(
         encoding="utf-8",
     )
     return {
-        "search_results": len(candidates),
+        "root_search_results": len(roots),
+        "root_pages_fetched": len(root_pages),
+        "child_pages_found": len(child_to_parent),
+        "child_pages_fetched": len(child_pages),
         "downloaded": added,
         "duplicates": duplicates,
         "rejected": rejected,
+        "toc_rejected": toc_rejected,
         "manifest_entries": len(manifest),
-        "characters_added": sum(
+        "total_characters_on_disk": sum(
             item["characters"] for item in manifest.values()
             if item.get("file") and (output / item["file"]).exists()
         ),
@@ -196,28 +238,26 @@ def collect(
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Collect Russian free-content texts from Wikisource"
+        description="Collect Russian works and their subpages from Wikisource"
     )
     parser.add_argument("--output", type=Path, default=Path("data/pretrain/collected"))
     parser.add_argument("--query", action="append", dest="queries",
                         help="Search topic; can be repeated")
     parser.add_argument("--limit-per-query", type=int, default=30)
-    parser.add_argument("--max-pages", type=int, default=200)
+    parser.add_argument("--max-pages", type=int, default=200,
+                        help="Maximum root plus child pages to inspect")
     parser.add_argument("--min-chars", type=int, default=1200)
     parser.add_argument("--delay", type=float, default=0.5)
     args = parser.parse_args()
     if min(args.limit_per_query, args.max_pages, args.min_chars) < 1:
         parser.error("limits and min-chars must be positive")
     if args.delay < 0.2:
-        parser.error("--delay must be at least 0.2 seconds to avoid aggressive requests")
+        parser.error("--delay must be at least 0.2 seconds")
 
     stats = collect(
-        output=args.output,
-        queries=args.queries or DEFAULT_QUERIES,
-        limit_per_query=args.limit_per_query,
-        max_pages=args.max_pages,
-        min_chars=args.min_chars,
-        delay=args.delay,
+        output=args.output, queries=args.queries or DEFAULT_QUERIES,
+        limit_per_query=args.limit_per_query, max_pages=args.max_pages,
+        min_chars=args.min_chars, delay=args.delay,
     )
     print("\nCorpus collection finished")
     for key, value in stats.items():
