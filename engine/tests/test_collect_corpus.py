@@ -1,6 +1,7 @@
 from engine.data import collect_corpus
 from engine.data.collect_corpus import (
     api_request,
+    fetch_page_text_or_skip,
     is_child_page,
     is_retryable_api_error,
     is_russian_text,
@@ -140,3 +141,20 @@ def test_root_page_budget_can_be_filled_with_new_roots():
     pages = [{"pageid": index} for index in range(1, 6)]
     selected = select_new_root_pages(pages, {}, limit=3)
     assert [page["pageid"] for page in selected] == [1, 2, 3]
+
+
+
+def test_page_fetch_failure_is_recorded_and_skipped(monkeypatch):
+    failures = []
+    page = {"pageid": 123, "title": "Пробная книга"}
+
+    def fail_fetch(page_id):
+        assert page_id == 123
+        raise RuntimeError("temporary connection reset")
+
+    monkeypatch.setattr(collect_corpus, "fetch_rendered_page_text", fail_fetch)
+    assert fetch_page_text_or_skip(page, failures) == ""
+    assert len(failures) == 1
+    assert failures[0]["pageid"] == 123
+    assert failures[0]["title"] == "Пробная книга"
+    assert "connection reset" in failures[0]["error"]
