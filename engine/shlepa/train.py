@@ -131,6 +131,7 @@ def evaluate(model, loader, device, use_fp16):
 def main():
     parser = argparse.ArgumentParser(description="Train Shlepa from scratch")
     parser.add_argument("--tokenizer", type=Path, required=True)
+    parser.add_argument("--init-checkpoint", type=Path, help="Optional causal-pretraining checkpoint to fine-tune")
     parser.add_argument("--train", type=Path, action="append", required=True, help="Training JSONL; repeat to combine datasets")
     parser.add_argument("--validation", type=Path, action="append", required=True, help="Validation JSONL; repeat to combine datasets")
     parser.add_argument("--output", type=Path, default=Path("runs/shlepa-first"))
@@ -163,7 +164,19 @@ def main():
         vocab_size=tokenizer.vocab_size,
         max_seq_len=args.max_seq_len,
     )
-    model = ShlepaModel(config).to(device)
+    model = ShlepaModel(config)
+    if args.init_checkpoint:
+        checkpoint = torch.load(args.init_checkpoint, map_location="cpu", weights_only=True)
+        if checkpoint.get("config") != config.to_dict():
+            raise ValueError(
+                "Pretraining checkpoint config does not match this tokenizer/model setup. "
+                "Use the same tokenizer and max sequence length for pretraining and SFT."
+            )
+        model.load_state_dict(checkpoint["model"])
+        print(f"Initialized from pretrained checkpoint: {args.init_checkpoint}")
+    else:
+        print("Initialized from RANDOM weights")
+    model = model.to(device)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, betas=(0.9, 0.95),
         weight_decay=0.1,
