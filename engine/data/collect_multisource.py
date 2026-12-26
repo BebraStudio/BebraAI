@@ -37,6 +37,15 @@ SOURCES = {
                         "content is commonly CC BY-SA; preserve attribution and "
                         "share-alike obligations.",
     },
+    "wikiversity": {
+        "name": "Russian Wikiversity",
+        "api": "https://ru.wikiversity.org/w/api.php",
+        "queries": ["учебный курс", "лекция", "лабораторная работа",
+                    "математический анализ", "информатика", "биология"],
+        "license_note": "Review the individual page and revision rights notice. "
+                        "Wikiversity content is commonly CC BY-SA; preserve "
+                        "attribution and share-alike obligations.",
+    },
 }
 USER_AGENT = "BebraAI-MultiSourceCorpus/0.1 (educational research project)"
 REQUEST_INTERVAL_SECONDS = 3.0
@@ -217,9 +226,12 @@ def collect(
                     break
 
         source_added = source_duplicates = source_rejected = 0
+        # The budget counts accepted documents, not candidate IDs: many search
+        # results are short or unsuitable, so keep trying later candidates.
         ids = [page_id for page_id in candidates if f"{source_id}:{page_id}" not in manifest]
-        ids = ids[:source_budget]
         for start in range(0, len(ids), 20):
+            if source_added >= source_budget or stats["downloaded"] >= max_pages:
+                break
             batch = ids[start:start + 20]
             try:
                 pages = fetch_pages(source["api"], batch, timeout, retries)
@@ -254,9 +266,9 @@ def collect(
                 }
                 source_added += 1
                 stats["downloaded"] += 1
-                if stats["downloaded"] >= max_pages:
+                if source_added >= source_budget or stats["downloaded"] >= max_pages:
                     break
-            if stats["downloaded"] >= max_pages:
+            if source_added >= source_budget or stats["downloaded"] >= max_pages:
                 break
         source_duplicates += 0
         source_rejected += 0
