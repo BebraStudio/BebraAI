@@ -56,7 +56,8 @@ def test_api_request_retries_network_error(monkeypatch):
 def test_source_manifest_namespaces_ids():
     assert "wikipedia" in collect_multisource.SOURCES
     assert "wikibooks" in collect_multisource.SOURCES
-    assert collect_multisource.SOURCES["wikipedia"]["api"] != collect_multisource.SOURCES["wikibooks"]["api"]
+    assert "wikiversity" in collect_multisource.SOURCES
+    assert len({source["api"] for source in collect_multisource.SOURCES.values()}) == 3
 
 
 def test_retry_wait_uses_retry_after_and_conservative_fallback():
@@ -69,3 +70,39 @@ def test_retry_wait_uses_retry_after_and_conservative_fallback():
     )
     assert collect_multisource._retry_wait_seconds(error, 0) == 45.0
     assert collect_multisource._retry_wait_seconds(RuntimeError("temporary"), 0) == 15.0
+
+
+def test_collector_keeps_trying_candidates_after_rejected_pages(tmp_path, monkeypatch):
+    monkeypatch.setattr(collect_multisource, "SOURCES", {
+        "test": {
+            "name": "Test source",
+            "api": "https://example.test/api.php",
+            "queries": ["test"],
+            "license_note": "test license",
+        }
+    })
+    monkeypatch.setattr(
+        collect_multisource, "search_pages",
+        lambda *args: [{"pageid": page_id, "ns": 0} for page_id in range(1, 5)],
+    )
+
+    def fake_fetch_pages(api_url, page_ids, timeout, retries):
+        return [
+            {
+                "pageid": page_id,
+                "title": f"Page {page_id}",
+                "extract": ("Коротко" if page_id < 3 else ("Это достаточно длинный русский текст. " * 50)),
+                "fullurl": f"https://example.test/wiki/{page_id}",
+            }
+            for page_id in page_ids
+        ]
+
+    monkeypatch.setattr(collect_multisource, "fetch_pages", fake_fetch_pages)
+    stats = collect_multisource.collect(
+        tmp_path, max_pages=2, limit_per_query=4, min_chars=100,
+        timeout=1, retries=1,
+    )
+    assert stats["downloaded"] == 2
+    assert stats["rejected"] == 2
+    assert (tmp_path / "test_3.txt").exists()
+    assert (tmp_path / "test_4.txt").exists()
