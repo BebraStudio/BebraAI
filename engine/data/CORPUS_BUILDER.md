@@ -22,8 +22,9 @@ content hash, character count, and parent work where applicable.
 
 ## Safeguards and limitations
 
-- Uses the public MediaWiki API with a descriptive User-Agent and a delay of
-  at least 0.2 seconds.
+- Uses the public MediaWiki API with POST form requests (so long title lists
+  do not cause HTTP 414), a descriptive User-Agent, and a delay of at least
+  0.2 seconds.
 - Retries temporary API overload, rate-limit, server, and network failures
   with exponential backoff (up to five attempts). If a search topic remains
   unavailable, it logs a warning and continues with the next topic.
