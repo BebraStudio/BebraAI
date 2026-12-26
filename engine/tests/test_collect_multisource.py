@@ -151,7 +151,7 @@ def test_collector_reports_rejection_reasons_and_accepted_characters(tmp_path, m
     assert stats["rejection_reasons"] == {
         "empty": 1, "too_short": 1, "non_russian": 1,
     }
-    assert stats["accepted_characters"] == len(extracts[4])
+    assert stats["accepted_characters"] == len(collect_multisource.normalize_text(extracts[4]))
     source_stats = stats["source_stats"]["test"]
     assert source_stats["accepted_characters"] == len(extracts[4])
     assert source_stats["rejection_reasons"] == stats["rejection_reasons"]
