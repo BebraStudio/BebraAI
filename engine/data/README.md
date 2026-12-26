@@ -1,40 +1,30 @@
 # Shlepa Dataset Factory
 
-Builds a small, auditable Russian starter SFT set from curated single-turn examples and hand-authored multi-turn conversations.
+This package builds small, auditable Russian SFT datasets from reviewed seed material.
 
-## Run from the repository root
+## Starter single-turn set
 
 ```powershell
 py -3.15 -m engine.data.build_dataset --level starter --target 1000
 ```
 
-Optional paths:
+## Multi-turn conversation set
 
 ```powershell
-py -3.15 -m engine.data.build_dataset --seeds engine/data/starter_seeds.json --dialogues engine/data/starter_dialogues.json --output data/sft/starter --target 1000
+py -3.15 -m engine.data.build_dialogues --target 1000
 ```
 
-The target is a maximum, not a promise. The builder does not invent extra records to hit a requested number.
+Output is written locally under `data/sft/` and is not committed.
 
-## Inputs
+## What the factory guarantees
 
-- `starter_seeds.json`: reviewed single-turn question/answer seeds.
-- `starter_dialogues.json`: complete alternating user/assistant conversations (2–12 messages).
+- UTF-8 JSONL with alternating user/assistant messages.
+- Conservative Russian-language and malformed-text checks.
+- Exact duplicate removal.
+- Deterministic output for a fixed seed.
+- Train/validation split by source seed to avoid dialogue leakage.
+- A report with counts and known limitations.
 
-## Outputs
+## What it does not guarantee
 
-- `data/sft/starter/train.jsonl`
-- `data/sft/starter/validation.jsonl`
-- `data/sft/starter/report.json`
-
-The split is grouped by source ID, so prompt variants from one seed or dialogue cannot leak into both train and validation.
-
-## Tests
-
-```powershell
-py -3.15 -m pytest engine/tests/test_dataset_factory.py -q
-```
-
-## Limitations
-
-This is a starter SFT data pipeline, not a large Russian pretraining corpus. Rephrasing a question does not create new knowledge. Multi-turn examples are curated scenarios, not automatically fact-checked internet content. Automated checks catch malformed roles, likely non-Russian text, placeholders and some duplicates; they cannot prove truth or conversational quality. Review examples before serious training.
+The factory does not create new knowledge from nothing, independently verify facts, or manufacture thousands of unique conversations. The current dialogue bank is deliberately small and hand-reviewed. Grow it with licensed, reviewed source material. Do not treat synthetic paraphrases as new factual knowledge.
