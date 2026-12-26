@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 
 CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
-URL_RE = re.compile(r"https?://|www\\.", re.IGNORECASE)
-PLACEHOLDER_RE = re.compile(r"\\[(?:имя|ответ|вставьте|placeholder)[^\\]]*\\]", re.IGNORECASE)
+URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(r"\[(?:имя|ответ|вставьте|placeholder)[^\]]*\]", re.IGNORECASE)
 
 
 def normalize(text: str) -> str:
@@ -21,7 +21,7 @@ def is_reasonable_text(text: str, min_chars: int = 2, max_chars: int = 1800) -> 
         return False
     if URL_RE.search(value) or PLACEHOLDER_RE.search(value):
         return False
-    if re.search(r"(.)\\1{9,}", value):
+    if re.search(r"(.)\1{9,}", value):
         return False
     letters = [char for char in value if char.isalpha()]
     if not letters:
