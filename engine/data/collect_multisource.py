@@ -7,6 +7,7 @@ collector without changing or deleting its data.
 from __future__ import annotations
 
 import argparse
+import email.utils
 import hashlib
 import json
 import re
@@ -38,6 +39,29 @@ SOURCES = {
     },
 }
 USER_AGENT = "BebraAI-MultiSourceCorpus/0.1 (educational research project)"
+REQUEST_INTERVAL_SECONDS = 3.0
+MAX_RETRY_WAIT_SECONDS = 120.0
+_LAST_REQUEST_AT = 0.0
+
+
+def _retry_wait_seconds(error: Exception, attempt: int) -> float:
+    """Return a conservative delay, honoring a server-provided Retry-After."""
+    fallback = min(15.0 * (2 ** attempt), MAX_RETRY_WAIT_SECONDS)
+    if isinstance(error, urllib.error.HTTPError):
+        retry_after = error.headers.get("Retry-After") if error.headers else None
+        if retry_after:
+            try:
+                return min(max(float(retry_after), fallback), MAX_RETRY_WAIT_SECONDS)
+            except ValueError:
+                try:
+                    retry_at = email.utils.parsedate_to_datetime(retry_after)
+                    now = email.utils.parsedate_to_datetime(email.utils.formatdate(usegmt=True))
+                    seconds = (retry_at - now).total_seconds()
+                    return min(max(seconds, fallback), MAX_RETRY_WAIT_SECONDS)
+                except (TypeError, ValueError, OverflowError):
+                    pass
+    return fallback
+
 
 
 def normalize_text(text: str) -> str:
@@ -80,6 +104,12 @@ def api_request(
     last_error: Exception | None = None
     for attempt in range(retries):
         try:
+            global _LAST_REQUEST_AT
+            now = time.monotonic()
+            wait_for_slot = REQUEST_INTERVAL_SECONDS - (now - _LAST_REQUEST_AT)
+            if _LAST_REQUEST_AT and wait_for_slot > 0:
+                time.sleep(wait_for_slot)
+            _LAST_REQUEST_AT = time.monotonic()
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read().decode("utf-8"))
             if "error" in payload:
@@ -98,7 +128,7 @@ def api_request(
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
             last_error = exc
         if attempt + 1 < retries:
-            wait = min(1.0 * (2 ** attempt), 3.0)
+            wait = _retry_wait_seconds(last_error, attempt)
             print(f"  temporary error; retry {attempt + 1}/{retries - 1} in {wait:.0f}s")
             time.sleep(wait)
     raise RuntimeError(f"MediaWiki request failed after {retries} attempts: {last_error}") from last_error
