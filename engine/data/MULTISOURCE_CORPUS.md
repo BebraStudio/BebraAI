@@ -1,0 +1,34 @@
+# Multi-Source Corpus Collector
+
+This collector supplements the Wikisource adapter with two independent Russian
+Wikimedia sources: Russian Wikipedia and Russian Wikibooks. It uses MediaWiki
+plain-text extracts, so it does not need to download and parse rendered HTML.
+
+## Run
+
+From the repository root:
+
+```powershell
+py -3.15 -m engine.data.collect_multisource --max-pages 20 --limit-per-query 3
+```
+
+The collector searches both sources, downloads article/book extracts, filters
+short and non-Russian texts, removes normalized exact duplicates, and writes
+UTF-8 text files into `data/pretrain/collected/`.
+
+It writes its own `manifest_multisource.jsonl`, keeping source/page IDs
+namespaced (for example `wikipedia:123`) so IDs cannot collide with the
+existing Wikisource manifest. Existing text files and manifests are preserved.
+The default request timeout is 15 seconds and the default is two attempts per
+request. A failed query or page batch is skipped; collection continues.
+
+## Attribution and licensing
+
+Every manifest record contains a source URL and a license-review note.
+Wikipedia and Wikibooks content is commonly published under CC BY-SA terms,
+but individual pages and revisions can have additional notices. Verify the
+specific page's license, preserve attribution, and comply with share-alike
+requirements before redistribution or model release.
+
+Downloaded texts remain local and are not committed to Git. The collector
+does not fact-check articles or guarantee textbook completeness.
