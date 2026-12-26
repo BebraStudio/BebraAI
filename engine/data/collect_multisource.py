@@ -316,7 +316,7 @@ def collect(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Collect Russian text from Wikipedia and Wikibooks")
+    parser = argparse.ArgumentParser(description="Collect Russian text from Wikimedia sources")
     parser.add_argument("--output", type=Path, default=Path("data/pretrain/collected"))
     parser.add_argument("--max-pages", type=int, default=50)
     parser.add_argument("--limit-per-query", type=int, default=8)
