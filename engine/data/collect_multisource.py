@@ -157,10 +157,14 @@ def collect(
 
     stats: dict[str, Any] = {"downloaded": 0, "duplicates": 0, "rejected": 0,
                              "source_stats": {}, "request_failures": 0}
-    for source_id, source in SOURCES.items():
-        if stats["downloaded"] >= max_pages:
+    source_items = list(SOURCES.items())
+    for source_index, (source_id, source) in enumerate(source_items):
+        remaining_total = max_pages - stats["downloaded"]
+        if remaining_total <= 0:
             break
-        print(f"\nSource: {source['name']}")
+        remaining_sources = len(source_items) - source_index
+        source_budget = (remaining_total + remaining_sources - 1) // remaining_sources
+        print(f"\nSource: {source['name']} (budget: {source_budget} pages)")
         candidates: dict[int, dict[str, Any]] = {}
         query_failures = 0
         for query in source["queries"]:
@@ -178,8 +182,7 @@ def collect(
 
         source_added = source_duplicates = source_rejected = 0
         ids = [page_id for page_id in candidates if f"{source_id}:{page_id}" not in manifest]
-        remaining = max_pages - stats["downloaded"]
-        ids = ids[:remaining]
+        ids = ids[:source_budget]
         for start in range(0, len(ids), 20):
             batch = ids[start:start + 20]
             try:
