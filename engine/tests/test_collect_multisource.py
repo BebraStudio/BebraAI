@@ -91,7 +91,7 @@ def test_collector_keeps_trying_candidates_after_rejected_pages(tmp_path, monkey
             {
                 "pageid": page_id,
                 "title": f"Page {page_id}",
-                "extract": ("Коротко" if page_id < 3 else ("Это достаточно длинный русский текст. " * 50)),
+                "extract": ("Коротко" if page_id < 3 else (f"Страница {page_id}. " + "Это достаточно длинный русский текст. " * 50)),
                 "fullurl": f"https://example.test/wiki/{page_id}",
             }
             for page_id in page_ids
