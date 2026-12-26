@@ -1,4 +1,4 @@
-"""Prepare plain-text tokenizer corpus from Shlepa JSONL conversation datasets."""
+"""Prepare one combined plain-text tokenizer corpus from Shlepa JSONL datasets."""
 from __future__ import annotations
 
 import argparse
@@ -28,13 +28,15 @@ def prepare_corpus(inputs: list[Path], output: Path) -> tuple[int, int]:
         old_file.unlink()
 
     seen = set()
-    file_count = 0
+    corpus_lines = []
     message_count = 0
+
     for source in inputs:
         if not source.is_file():
             print(f"Skip missing dataset: {source}")
             continue
-        lines = []
+
+        source_count = 0
         for messages in read_records(source):
             for message in messages:
                 if not isinstance(message, dict):
@@ -46,17 +48,19 @@ def prepare_corpus(inputs: list[Path], output: Path) -> tuple[int, int]:
                 if key in seen:
                     continue
                 seen.add(key)
-                lines.append(content)
+                corpus_lines.append(content)
+                source_count += 1
                 message_count += 1
-        if lines:
-            destination = output / f"{source.stem}.txt"
-            destination.write_text("\n\n".join(lines) + "\n", encoding="utf-8")
-            file_count += 1
-            print(f"{source}: {len(lines)} unique messages -> {destination}")
+
+        print(f"{source}: {source_count} unique messages collected")
 
     if message_count == 0:
         raise SystemExit("No messages found. Build the SFT datasets first.")
-    return file_count, message_count
+
+    destination = output / "corpus.txt"
+    destination.write_text("\n\n".join(corpus_lines) + "\n", encoding="utf-8")
+    print(f"Combined tokenizer corpus -> {destination}")
+    return 1, message_count
 
 
 def main():
@@ -72,7 +76,7 @@ def main():
         Path("data/sft/starter/train.jsonl"),
     ]
     files, messages = prepare_corpus(inputs, args.output)
-    print(f"Corpus ready: {files} text files, {messages} unique messages")
+    print(f"Corpus ready: {files} text file, {messages} unique messages")
     print(f"Output: {args.output.resolve()}")
 
 
