@@ -59,6 +59,20 @@ def is_toc_like(text: str) -> bool:
     return short_lines / len(lines) >= 0.85 and sentence_lines / len(lines) < 0.15
 
 
+
+def page_rejection_reason(text: str, min_chars: int) -> str | None:
+    """Return a diagnostic reason when a candidate page is not usable."""
+    if not text:
+        return "empty"
+    if len(text) < min_chars:
+        return "too_short"
+    if not is_russian_text(text):
+        return "not_russian"
+    if is_toc_like(text):
+        return "table_of_contents"
+    return None
+
+
 def is_child_page(parent_title: str, child_title: str) -> bool:
     """Only follow subpages belonging to the selected work."""
     parent = parent_title.replace("_", " ").rstrip("/")
@@ -169,7 +183,7 @@ def collect(
     max_pages: int = 200,
     min_chars: int = 1200,
     delay: float = 0.5,
-) -> dict[str, int]:
+) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = output / "manifest.jsonl"
     manifest: dict[str, dict[str, Any]] = {}
@@ -246,16 +260,27 @@ def collect(
             continue
 
     added = duplicates = rejected = toc_rejected = 0
+    rejection_counts = {"empty": 0, "too_short": 0, "not_russian": 0, "table_of_contents": 0}
+    rejection_examples: list[dict[str, Any]] = []
+    observed_lengths: list[int] = []
     for page, parent_title in pages:
         page_id = int(page.get("pageid", 0))
         title = str(page.get("title", "")).strip()
         text = normalize_text(str(page.get("extract", "")))
-        if len(text) < min_chars or not is_russian_text(text):
+        observed_lengths.append(len(text))
+        reason = page_rejection_reason(text, min_chars)
+        if reason:
             rejected += 1
-            continue
-        if is_toc_like(text):
-            rejected += 1
-            toc_rejected += 1
+            rejection_counts[reason] += 1
+            if len(rejection_examples) < 12:
+                rejection_examples.append({
+                    "title": title,
+                    "reason": reason,
+                    "characters": len(text),
+                    "preview": text[:160],
+                })
+            if reason == "table_of_contents":
+                toc_rejected += 1
             continue
         digest = text_hash(text)
         if digest in known_hashes:
@@ -296,6 +321,13 @@ def collect(
         "downloaded": added,
         "duplicates": duplicates,
         "rejected": rejected,
+        "rejection_counts": rejection_counts,
+        "rejection_examples": rejection_examples,
+        "observed_text_chars": {
+            "min": min(observed_lengths, default=0),
+            "max": max(observed_lengths, default=0),
+            "average": round(sum(observed_lengths) / len(observed_lengths), 1) if observed_lengths else 0,
+        },
         "toc_rejected": toc_rejected,
         "manifest_entries": len(manifest),
         "total_characters_on_disk": sum(
