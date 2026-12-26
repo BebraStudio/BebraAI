@@ -15,17 +15,16 @@ def test_builder_creates_valid_unique_russian_records():
     assert all(validate_record(record)[0] for record in records)
 
 
-def test_train_validation_split_does_not_leak_seed_paraphrases():
+def test_train_validation_split_does_not_leak_seed_variants():
     seeds = [
         {"id": f"seed_{index}", "category": "conversation", "prompt": f"Вопрос номер {index}?", "response": f"Это ответ номер {index}."}
         for index in range(10)
     ]
     records, _ = build_records(seeds, 100, random.Random(11))
     train, validation = split_by_seed(records, 0.2, random.Random(11))
-    train_ids = {record["seed_id"] for record in train}
-    validation_ids = {record["seed_id"] for record in validation}
-    assert train
-    assert validation
+    train_ids = {record["source_id"] for record in train}
+    validation_ids = {record["source_id"] for record in validation}
+    assert train and validation
     assert train_ids.isdisjoint(validation_ids)
 
 
@@ -37,3 +36,29 @@ def test_builder_is_reproducible():
     first, _ = build_records(seeds, 100, random.Random(42))
     second, _ = build_records(seeds, 100, random.Random(42))
     assert [record["id"] for record in first] == [record["id"] for record in second]
+
+
+def test_multiturn_dialogues_are_kept_as_complete_records():
+    seeds = []
+    dialogues = [{
+        "id": "followup_1",
+        "category": "conversation",
+        "messages": [
+            {"role": "user", "content": "Я хочу программировать."},
+            {"role": "assistant", "content": "Здорово! Какой язык тебе интересен?"},
+            {"role": "user", "content": "Python."},
+            {"role": "assistant", "content": "Для начала изучи переменные, условия и циклы."},
+        ],
+    }]
+    records, rejected = build_records(seeds, 10, random.Random(1), dialogues)
+    assert len(records) == 1
+    assert len(records[0]["messages"]) == 4
+    assert validate_record(records[0])[0]
+
+
+def test_validator_rejects_broken_role_order():
+    record = {"messages": [
+        {"role": "user", "content": "Привет!"},
+        {"role": "user", "content": "Как дела?"},
+    ]}
+    assert validate_record(record) == (False, "invalid_message_roles")

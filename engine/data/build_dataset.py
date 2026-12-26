@@ -1,8 +1,4 @@
-""""Build an auditable Russian starter SFT dataset from curated seed facts.
-
-This first version uses deterministic prompt templates. It does not pretend that
-synthetic paraphrases are new knowledge. --target is a maximum, not a promise.
-"""
+"""Build a Russian starter SFT dataset from reviewed examples and dialogues."""
 from __future__ import annotations
 
 import argparse
@@ -15,7 +11,9 @@ from pathlib import Path
 from .quality import normalize, validate_record
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_SEEDS = Path(__file__).with_name("starter_seeds.json")
+DATA_DIR = Path(__file__).with_name("starter_seeds.json").parent
+DEFAULT_SEEDS = DATA_DIR / "starter_seeds.json"
+DEFAULT_DIALOGUES = DATA_DIR / "starter_dialogues.json"
 DEFAULT_OUTPUT = ROOT / "data" / "sft" / "starter"
 
 PROMPT_TEMPLATES = [
@@ -26,16 +24,18 @@ PROMPT_TEMPLATES = [
 ]
 
 
-def load_seeds(path: Path) -> list[dict]:
+def load_json_array(path: Path) -> list[dict]:
     with path.open("r", encoding="utf-8") as file:
         data = json.load(file)
     if not isinstance(data, list):
-        raise ValueError("Seed file must contain a JSON array")
+        raise ValueError(f"{path} must contain a JSON array")
+    return [item for item in data if isinstance(item, dict)]
+
+
+def load_seeds(path: Path) -> list[dict]:
     cleaned = []
     seen = set()
-    for item in data:
-        if not isinstance(item, dict):
-            continue
+    for item in load_json_array(path):
         prompt = str(item.get("prompt", "")).strip()
         response = str(item.get("response", "")).strip()
         seed_id = str(item.get("id", "")).strip()
@@ -51,30 +51,72 @@ def load_seeds(path: Path) -> list[dict]:
 
 
 def make_record(seed: dict, prompt: str) -> dict:
-    suffix = hashlib.sha256(normalize(prompt).encode("utf-8")).hexdigest()[:10]
+    messages = [
+        {"role": "user", "content": prompt},
+        {"role": "assistant", "content": seed["response"]},
+    ]
+    suffix = hashlib.sha256(json.dumps(messages, ensure_ascii=False).encode("utf-8")).hexdigest()[:10]
     return {
         "id": f"starter:{seed['id']}:{suffix}",
-        "seed_id": seed["id"],
+        "source_id": seed["id"],
         "category": seed["category"],
         "source": "curated_starter_seed",
-        "messages": [
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": seed["response"]},
-        ],
+        "messages": messages,
     }
 
 
-def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[list[dict], Counter]:
+def load_dialogue_records(path: Path) -> tuple[list[dict], Counter]:
+    records = []
+    rejected = Counter()
+    for item in load_json_array(path):
+        source_id = str(item.get("id", "")).strip()
+        category = str(item.get("category", "conversation")).strip()
+        messages = item.get("messages")
+        if not source_id or not isinstance(messages, list):
+            rejected["malformed_dialogue"] += 1
+            continue
+        record = {
+            "id": f"dialogue:{source_id}",
+            "source_id": source_id,
+            "category": category,
+            "source": "curated_multiturn_dialogue",
+            "messages": messages,
+        }
+        valid, reason = validate_record(record)
+        if not valid:
+            rejected[reason] += 1
+            continue
+        records.append(record)
+    return records, rejected
+
+
+def build_records(
+    seeds: list[dict],
+    target: int,
+    rng: random.Random,
+    dialogues: list[dict] | None = None,
+) -> tuple[list[dict], Counter]:
     candidates = []
     for seed in seeds:
-        # Keep greetings and open-ended chat natural; paraphrase factual questions only.
         templates = PROMPT_TEMPLATES if seed["category"] in {
             "everyday_knowledge", "science", "math", "language"
         } else ["{prompt}"]
         for template in templates:
             candidates.append(make_record(seed, template.format(prompt=seed["prompt"])))
-    rng.shuffle(candidates)
 
+    if dialogues:
+        for item in dialogues:
+            source_id = str(item.get("id", "")).strip()
+            record = {
+                "id": f"dialogue:{source_id}",
+                "source_id": source_id,
+                "category": str(item.get("category", "conversation")),
+                "source": "curated_multiturn_dialogue",
+                "messages": item.get("messages", []),
+            }
+            candidates.append(record)
+
+    rng.shuffle(candidates)
     accepted = []
     rejected = Counter()
     seen = set()
@@ -83,7 +125,7 @@ def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[l
         if not valid:
             rejected[reason] += 1
             continue
-        key = tuple(normalize(message["content"]) for message in record["messages"])
+        key = tuple((message["role"], normalize(message["content"])) for message in record["messages"])
         if key in seen:
             rejected["duplicate"] += 1
             continue
@@ -95,35 +137,36 @@ def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[l
 
 
 def split_by_seed(records: list[dict], validation_ratio: float, rng: random.Random) -> tuple[list[dict], list[dict]]:
-    """Split by original seed, preventing paraphrases of one answer leaking across splits."""
+    """Split by source record so related variants never leak between splits."""
     groups = defaultdict(list)
     for record in records:
-        groups[record["seed_id"]].append(record)
-    seed_ids = list(groups)
-    rng.shuffle(seed_ids)
+        groups[record["source_id"]].append(record)
+    source_ids = list(groups)
+    rng.shuffle(source_ids)
 
-    if validation_ratio == 0 or len(seed_ids) < 2:
+    if validation_ratio == 0 or len(source_ids) < 2:
         return list(records), []
 
-    validation_seed_count = max(1, round(len(seed_ids) * validation_ratio))
-    validation_seed_count = min(validation_seed_count, len(seed_ids) - 1)
-    validation_ids = set(seed_ids[:validation_seed_count])
-    train = [record for record in records if record["seed_id"] not in validation_ids]
-    validation = [record for record in records if record["seed_id"] in validation_ids]
+    validation_source_count = max(1, round(len(source_ids) * validation_ratio))
+    validation_source_count = min(validation_source_count, len(source_ids) - 1)
+    validation_ids = set(source_ids[:validation_source_count])
+    train = [record for record in records if record["source_id"] not in validation_ids]
+    validation = [record for record in records if record["source_id"] in validation_ids]
     return train, validation
 
 
 def write_jsonl(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as file:
+    with path.open("w", encoding="utf-8", newline="\\n") as file:
         for record in records:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            file.write(json.dumps(record, ensure_ascii=False) + "\\n")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build Shlepa's Russian starter SFT dataset")
     parser.add_argument("--level", choices=["starter"], default="starter")
     parser.add_argument("--seeds", type=Path, default=DEFAULT_SEEDS)
+    parser.add_argument("--dialogues", type=Path, default=DEFAULT_DIALOGUES)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--target", type=int, default=1000, help="Maximum number of records; never pads with duplicates")
     parser.add_argument("--validation-ratio", type=float, default=0.05)
@@ -138,8 +181,9 @@ def main() -> None:
     seeds = load_seeds(args.seeds)
     if not seeds:
         raise SystemExit("No usable seeds found. Check the --seeds JSON file.")
-
-    records, rejected = build_records(seeds, args.target, random.Random(args.seed))
+    dialogues, rejected_dialogues = load_dialogue_records(args.dialogues)
+    records, rejected = build_records(seeds, args.target, random.Random(args.seed), dialogues)
+    rejected.update(rejected_dialogues)
     if len(records) < 2:
         raise SystemExit("Not enough valid unique records to create a dataset.")
 
@@ -149,35 +193,40 @@ def main() -> None:
     write_jsonl(args.output / "validation.jsonl", validation)
 
     categories = Counter(record["category"] for record in records)
+    sources = Counter(record["source"] for record in records)
     report = {
         "level": args.level,
         "seed_file": str(args.seeds),
+        "dialogue_file": str(args.dialogues),
         "seed_records": len(seeds),
+        "curated_dialogues": len(dialogues),
         "generated_unique_records": len(records),
         "requested_maximum": args.target,
         "train_records": len(train),
         "validation_records": len(validation),
         "categories": dict(sorted(categories.items())),
+        "sources": dict(sorted(sources.items())),
         "rejected": dict(sorted(rejected.items())),
         "limitations": [
             "The target is a maximum; the builder never pads the dataset with duplicates.",
-            "Prompt paraphrases reuse the curated answer and do not add new factual knowledge.",
-            "Train/validation are split by source seed to avoid paraphrase leakage.",
-            "This starter set is for pipeline smoke tests and early conversational behavior, not broad language pretraining.",
-            "Review seed answers before serious training; automated checks cannot prove factual correctness.",
+            "Question paraphrases reuse reviewed answers and do not add factual knowledge.",
+            "Multi-turn examples are hand-authored scenarios, not automatically verified facts.",
+            "Train/validation are split by source record to prevent related variants leaking across splits.",
+            "This starter set is for pipeline validation and early conversation behavior, not broad language pretraining.",
+            "Review all examples before serious training; automated checks cannot prove factual correctness.",
         ],
     }
     report_path = args.output / "report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 
     print(f"Shlepa Dataset Factory — {args.level}")
-    print(f"Seeds: {len(seeds)}")
+    print(f"Single-turn seeds: {len(seeds)} | Multi-turn dialogues: {len(dialogues)}")
     print(f"Unique accepted records: {len(records)} (requested maximum: {args.target})")
     print(f"Train: {len(train)} | Validation: {len(validation)}")
     print(f"Output: {args.output.resolve()}")
     print(f"Report: {report_path.resolve()}")
     if len(records) < args.target:
-        print("Note: the seed bank did not contain enough unique examples to reach the requested maximum.")
+        print("Note: curated sources do not contain enough unique examples to reach the requested maximum.")
 
 
 if __name__ == "__main__":

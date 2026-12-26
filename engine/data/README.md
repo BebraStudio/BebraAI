@@ -1,6 +1,6 @@
-# Shlepa Dataset Factory — first version
+# Shlepa Dataset Factory
 
-This module builds an auditable Russian starter SFT dataset from a small curated seed bank.
+Builds a small, auditable Russian starter SFT set from curated single-turn examples and hand-authored multi-turn conversations.
 
 ## Run from the repository root
 
@@ -8,20 +8,33 @@ This module builds an auditable Russian starter SFT dataset from a small curated
 py -3.15 -m engine.data.build_dataset --level starter --target 1000
 ```
 
-The `--target` value is a maximum, not a promise. This version only creates unique prompt variants from reviewed seed answers; it does not invent new facts or pad the dataset with duplicates.
+Optional paths:
 
-Output (ignored/local data, not committed):
+```powershell
+py -3.15 -m engine.data.build_dataset --seeds engine/data/starter_seeds.json --dialogues engine/data/starter_dialogues.json --output data/sft/starter --target 1000
+```
+
+The target is a maximum, not a promise. The builder does not invent extra records to hit a requested number.
+
+## Inputs
+
+- `starter_seeds.json`: reviewed single-turn question/answer seeds.
+- `starter_dialogues.json`: complete alternating user/assistant conversations (2–12 messages).
+
+## Outputs
 
 - `data/sft/starter/train.jsonl`
 - `data/sft/starter/validation.jsonl`
 - `data/sft/starter/report.json`
 
-Use a custom seed file with `--seeds path/to/seeds.json`. Each item must have `id`, `category`, `prompt`, and `response` fields.
+The split is grouped by source ID, so prompt variants from one seed or dialogue cannot leak into both train and validation.
 
-## Important limitations
+## Tests
 
-- This is a pipeline foundation and smoke-test dataset, not a large language corpus.
-- Prompt rephrasing does not create new knowledge.
-- Automated checks detect some malformed, non-Russian, repeated, or placeholder text; they cannot establish factual correctness or conversational quality.
-- Do not use the generated set as evidence that the randomly initialized model can chat. The model still needs a correct pretraining corpus, tokenizer, training loop, and evaluation.
-- Expand the seed bank only with reviewed material whose license permits the intended use.
+```powershell
+py -3.15 -m pytest engine/tests/test_dataset_factory.py -q
+```
+
+## Limitations
+
+This is a starter SFT data pipeline, not a large Russian pretraining corpus. Rephrasing a question does not create new knowledge. Multi-turn examples are curated scenarios, not automatically fact-checked internet content. Automated checks catch malformed roles, likely non-Russian text, placeholders and some duplicates; they cannot prove truth or conversational quality. Review examples before serious training.
