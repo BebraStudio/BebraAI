@@ -1,51 +1,44 @@
 # Corpus Builder
 
-Collects Russian-language source texts from Russian Wikisource into a local
-plain-text corpus for Shlepa pretraining.
+Collects Russian-language works from Russian Wikisource into a local plain-text
+corpus for Shlepa pretraining.
 
 ## Run
 
 From the repository root:
 
-```powershell
-py -3.15 -m engine.data.collect_corpus
-```
+\`\`\`powershell
+py -3.15 -m engine.data.collect_corpus --max-pages 100 --limit-per-query 10
+\`\`\`
 
-By default, the collector searches several broad subject areas and writes
-individual UTF-8 documents plus `manifest.jsonl` to
-`data/pretrain/collected/`.
+The collector searches educational and reference topics, fetches each result,
+then follows links that are true subpages of that work (for example
+\`Название книги/Глава 1\`). It deliberately does not follow arbitrary outgoing
+links, which could lead into unrelated works.
 
-Limit a first run:
-
-```powershell
-py -3.15 -m engine.data.collect_corpus --max-pages 20 --limit-per-query 5
-```
-
-Add focused searches:
-
-```powershell
-py -3.15 -m engine.data.collect_corpus --query "математика" --query "астрономия" --max-pages 50
-```
+Files are saved as UTF-8 under \`data/pretrain/collected/\`, with one text file
+per page and a \`manifest.jsonl\` containing the source URL, title, page ID,
+content hash, character count, and parent work where applicable.
 
 ## Safeguards and limitations
 
-- Uses the public MediaWiki API with a descriptive User-Agent and a delay
-  between requests; do not lower the delay below 0.2 seconds.
-- Searches only the main namespace, keeps sufficiently long Russian text,
-  removes exact normalized duplicates, and records source URLs.
-- Re-running the collector preserves the manifest and avoids downloading
-  page IDs already recorded.
-- The collector does not independently establish the copyright status of
-  every work. Wikisource hosts public-domain and freely licensed material;
-  check each source page's rights notice. Preserve attribution and comply
-  with the applicable license, including CC BY-SA share-alike requirements.
-- This is a source collector, not a fact-checker. Review content quality,
-  remove OCR errors and unsuitable pages, and keep a record of exclusions.
+- Uses the public MediaWiki API with a descriptive User-Agent and a delay of
+  at least 0.2 seconds.
+- Rejects short/non-Russian pages and obvious contents-only pages.
+- Removes exact normalized duplicates and preserves existing manifest entries.
+- Search results are only candidate works; quality and copyright status still
+  need human review. Check each page's rights notice and preserve attribution.
+- Wikisource may contain public-domain and freely licensed works. Share-alike
+  licenses such as CC BY-SA have obligations; review before redistribution
+  or model release.
+- The collector does not fact-check, OCR-correct, or guarantee that all linked
+  chapters are complete. Some books use a different page structure and will
+  need a source-specific adapter.
 - Downloaded texts are local training data and are not committed to Git.
 
-The pretraining input can include both your hand-written files and collected
-documents:
+After reviewing the corpus, train the tokenizer on the whole pretraining
+directory, including your own text files:
 
-```powershell
+\`\`\`powershell
 py -3.15 -m engine.shlepa.train_tokenizer --input data/pretrain --output data/local/tokenizer-pretrain.json --vocab-size 8192 --min-frequency 2
-```
+\`\`\`
