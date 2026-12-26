@@ -111,9 +111,9 @@ def split_by_seed(records: list[dict], validation_ratio: float, rng: random.Rand
 
 def write_jsonl(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\\n") as file:
+    with path.open("w", encoding="utf-8", newline="\n") as file:
         for record in records:
-            file.write(json.dumps(record, ensure_ascii=False) + "\\n")
+            file.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
 def main() -> None:
@@ -164,7 +164,7 @@ def main() -> None:
         ],
     }
     report_path = args.output / "report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     print(f"Shlepa Dataset Factory — {args.level}")
     print(f"Seeds: {len(seeds)}")
