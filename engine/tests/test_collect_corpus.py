@@ -79,7 +79,7 @@ def test_api_request_uses_post_for_long_parameters(monkeypatch):
         assert request.full_url == collect_corpus.API_URL
         assert request.get_method() == "POST"
         assert b"titles=" in request.data
-        assert timeout == 40
+        assert timeout == 25
         return FakeResponse()
 
     monkeypatch.setattr(collect_corpus.urllib.request, "urlopen", fake_urlopen)
