@@ -194,8 +194,15 @@ def collect(
         except (OSError, UnicodeError):
             pass
 
-    stats: dict[str, Any] = {"downloaded": 0, "duplicates": 0, "rejected": 0,
-                             "source_stats": {}, "request_failures": 0}
+    stats: dict[str, Any] = {
+        "downloaded": 0,
+        "duplicates": 0,
+        "rejected": 0,
+        "rejection_reasons": {"empty": 0, "too_short": 0, "non_russian": 0},
+        "accepted_characters": 0,
+        "source_stats": {},
+        "request_failures": 0,
+    }
     source_items = list(SOURCES.items())
     for source_index, (source_id, source) in enumerate(source_items):
         remaining_total = max_pages - stats["downloaded"]
@@ -226,6 +233,8 @@ def collect(
                     break
 
         source_added = source_duplicates = source_rejected = 0
+        source_rejection_reasons = {"empty": 0, "too_short": 0, "non_russian": 0}
+        source_accepted_characters = 0
         # The budget counts accepted documents, not candidate IDs: many search
         # results are short or unsuitable, so keep trying later candidates.
         ids = [page_id for page_id in candidates if f"{source_id}:{page_id}" not in manifest]
@@ -243,8 +252,18 @@ def collect(
                 page_id = int(page.get("pageid", 0))
                 title = str(page.get("title", "")).strip()
                 body = normalize_text(str(page.get("extract", "")))
-                if len(body) < min_chars or not is_russian_text(body):
+                rejection_reason = None
+                if not body:
+                    rejection_reason = "empty"
+                elif len(body) < min_chars:
+                    rejection_reason = "too_short"
+                elif not is_russian_text(body):
+                    rejection_reason = "non_russian"
+                if rejection_reason:
                     source_rejected += 1
+                    source_rejection_reasons[rejection_reason] += 1
+                    stats["rejected"] += 1
+                    stats["rejection_reasons"][rejection_reason] += 1
                     continue
                 digest = text_hash(body)
                 if digest in known_hashes:
@@ -265,18 +284,21 @@ def collect(
                     "license_review_required": True,
                 }
                 source_added += 1
+                source_accepted_characters += len(body)
                 stats["downloaded"] += 1
+                stats["accepted_characters"] += len(body)
                 if source_added >= source_budget or stats["downloaded"] >= max_pages:
                     break
             if source_added >= source_budget or stats["downloaded"] >= max_pages:
                 break
-        source_duplicates += 0
-        source_rejected += 0
         stats["duplicates"] += source_duplicates
-        stats["rejected"] += source_rejected
         stats["source_stats"][source_id] = {
-            "candidates": len(candidates), "downloaded": source_added,
-            "duplicates": source_duplicates, "rejected": source_rejected,
+            "candidates": len(candidates),
+            "downloaded": source_added,
+            "accepted_characters": source_accepted_characters,
+            "duplicates": source_duplicates,
+            "rejected": source_rejected,
+            "rejection_reasons": source_rejection_reasons,
             "query_failures": query_failures,
         }
 
