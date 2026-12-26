@@ -62,3 +62,12 @@ def test_validator_rejects_broken_role_order():
         {"role": "user", "content": "Как дела?"},
     ]}
     assert validate_record(record) == (False, "invalid_message_roles")
+
+from engine.data.build_dataset import DEFAULT_DIALOGUES, load_dialogue_records
+
+
+def test_all_curated_starter_dialogues_pass_quality_checks():
+    dialogues, rejected = load_dialogue_records(DEFAULT_DIALOGUES)
+    assert len(dialogues) == 12
+    assert not rejected
+    assert all(validate_record(record)[0] for record in dialogues)
