@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -65,17 +66,53 @@ def is_child_page(parent_title: str, child_title: str) -> bool:
     return child.startswith(parent + "/")
 
 
-def api_request(params: dict[str, Any], timeout: int = 40) -> dict[str, Any]:
+def is_retryable_api_error(payload: dict[str, Any]) -> bool:
+    error = payload.get("error", {})
+    return isinstance(error, dict) and error.get("code") in {
+        "cirrussearch-too-busy-error", "maxlag", "ratelimited",
+    }
+
+
+def api_request(
+    params: dict[str, Any], timeout: int = 40, retries: int = 5,
+    backoff_seconds: float = 1.0,
+) -> dict[str, Any]:
+    """Call MediaWiki politely, retrying temporary overload and network failures."""
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": 2})
     request = urllib.request.Request(
         f"{API_URL}?{query}",
         headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        payload = json.loads(response.read().decode("utf-8"))
-    if "error" in payload:
-        raise RuntimeError(f"Wikisource API error: {payload['error']}")
-    return payload
+    last_error: Exception | None = None
+    for attempt in range(retries):
+        retry_after = 0.0
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            if "error" not in payload:
+                return payload
+            if not is_retryable_api_error(payload):
+                raise RuntimeError(f"Wikisource API error: {payload['error']}")
+            last_error = RuntimeError(f"Wikisource API temporarily busy: {payload['error']}")
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504}:
+                raise
+            try:
+                retry_after = float(exc.headers.get("Retry-After", "0"))
+            except (TypeError, ValueError):
+                retry_after = 0.0
+            last_error = exc
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            last_error = exc
+
+        if attempt + 1 < retries:
+            wait = max(retry_after, backoff_seconds * (2 ** attempt))
+            print(f"Temporary Wikisource/API failure; retry {attempt + 1}/{retries - 1} in {wait:.1f}s")
+            time.sleep(wait)
+
+    raise RuntimeError(
+        f"Wikisource request failed after {retries} attempts: {last_error}"
+    ) from last_error
 
 
 def search_page_ids(query: str, limit: int, delay: float) -> list[dict[str, Any]]:
@@ -138,9 +175,16 @@ def collect(
                 continue
 
     roots: dict[int, dict[str, Any]] = {}
+    search_failures = 0
     for query in queries:
         print(f"Search: {query}")
-        for item in search_page_ids(query, limit_per_query, delay):
+        try:
+            search_results = search_page_ids(query, limit_per_query, delay)
+        except RuntimeError as exc:
+            search_failures += 1
+            print(f"Warning: skipping search query after retries: {exc}")
+            continue
+        for item in search_results:
             if item.get("ns") == 0:
                 roots[int(item["pageid"])] = item
             if len(roots) >= max_pages:
@@ -238,6 +282,7 @@ def collect(
     )
     return {
         "root_search_results": len(roots),
+        "search_failures": search_failures,
         "root_pages_fetched": len(root_pages),
         "child_pages_found": len(child_to_parent),
         "child_pages_fetched": len(child_pages),
