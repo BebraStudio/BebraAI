@@ -1,15 +1,15 @@
-"""Build a small, auditable Russian starter SFT dataset from curated seed facts.
+""""Build an auditable Russian starter SFT dataset from curated seed facts.
 
-This first version deliberately uses deterministic templates rather than pretending
-that synthetic text is verified knowledge. The --target option is a maximum, not a
-promise to manufacture that many unique high-quality examples.
+This first version uses deterministic prompt templates. It does not pretend that
+synthetic paraphrases are new knowledge. --target is a maximum, not a promise.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from .quality import normalize, validate_record
@@ -51,8 +51,10 @@ def load_seeds(path: Path) -> list[dict]:
 
 
 def make_record(seed: dict, prompt: str) -> dict:
+    suffix = hashlib.sha256(normalize(prompt).encode("utf-8")).hexdigest()[:10]
     return {
-        "id": f"starter:{seed['id']}:{abs(hash(normalize(prompt))) & 0xffffffff:08x}",
+        "id": f"starter:{seed['id']}:{suffix}",
+        "seed_id": seed["id"],
         "category": seed["category"],
         "source": "curated_starter_seed",
         "messages": [
@@ -66,8 +68,7 @@ def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[l
     candidates = []
     for seed in seeds:
         for template in PROMPT_TEMPLATES:
-            prompt = template.format(prompt=seed["prompt"])
-            candidates.append(make_record(seed, prompt))
+            candidates.append(make_record(seed, template.format(prompt=seed["prompt"])))
     rng.shuffle(candidates)
 
     accepted = []
@@ -89,11 +90,30 @@ def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[l
     return accepted, rejected
 
 
+def split_by_seed(records: list[dict], validation_ratio: float, rng: random.Random) -> tuple[list[dict], list[dict]]:
+    """Split by original seed, preventing paraphrases of one answer leaking across splits."""
+    groups = defaultdict(list)
+    for record in records:
+        groups[record["seed_id"]].append(record)
+    seed_ids = list(groups)
+    rng.shuffle(seed_ids)
+
+    if validation_ratio == 0 or len(seed_ids) < 2:
+        return list(records), []
+
+    validation_seed_count = max(1, round(len(seed_ids) * validation_ratio))
+    validation_seed_count = min(validation_seed_count, len(seed_ids) - 1)
+    validation_ids = set(seed_ids[:validation_seed_count])
+    train = [record for record in records if record["seed_id"] not in validation_ids]
+    validation = [record for record in records if record["seed_id"] in validation_ids]
+    return train, validation
+
+
 def write_jsonl(path: Path, records: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="\n") as file:
+    with path.open("w", encoding="utf-8", newline="\\n") as file:
         for record in records:
-            file.write(json.dumps(record, ensure_ascii=False) + "\n")
+            file.write(json.dumps(record, ensure_ascii=False) + "\\n")
 
 
 def main() -> None:
@@ -117,14 +137,9 @@ def main() -> None:
 
     records, rejected = build_records(seeds, args.target, random.Random(args.seed))
     if len(records) < 2:
-        raise SystemExit("Not enough valid unique records to create train/validation files.")
+        raise SystemExit("Not enough valid unique records to create a dataset.")
 
-    split_rng = random.Random(args.seed)
-    split_rng.shuffle(records)
-    validation_count = max(1, round(len(records) * args.validation_ratio)) if args.validation_ratio else 0
-    validation = records[:validation_count]
-    train = records[validation_count:]
-
+    train, validation = split_by_seed(records, args.validation_ratio, random.Random(args.seed))
     args.output.mkdir(parents=True, exist_ok=True)
     write_jsonl(args.output / "train.jsonl", train)
     write_jsonl(args.output / "validation.jsonl", validation)
@@ -143,12 +158,13 @@ def main() -> None:
         "limitations": [
             "The target is a maximum; the builder never pads the dataset with duplicates.",
             "Prompt paraphrases reuse the curated answer and do not add new factual knowledge.",
+            "Train/validation are split by source seed to avoid paraphrase leakage.",
             "This starter set is for pipeline smoke tests and early conversational behavior, not broad language pretraining.",
             "Review seed answers before serious training; automated checks cannot prove factual correctness.",
         ],
     }
     report_path = args.output / "report.json"
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
 
     print(f"Shlepa Dataset Factory — {args.level}")
     print(f"Seeds: {len(seeds)}")
