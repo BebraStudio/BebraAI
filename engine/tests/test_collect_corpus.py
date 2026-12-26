@@ -8,6 +8,7 @@ from engine.data.collect_corpus import (
     html_to_text,
     normalize_text,
     page_rejection_reason,
+    select_new_root_pages,
     text_hash,
 )
 
@@ -120,3 +121,22 @@ def test_html_to_text_extracts_rendered_page_content_only():
     assert "outside text" not in text
     assert "footer text" not in text
     assert "[править]" not in text
+
+
+
+def test_root_page_budget_leaves_existing_manifest_pages_out():
+    pages = [
+        {"pageid": 1, "title": "Старая книга"},
+        {"pageid": 2, "title": "Новая книга 1"},
+        {"pageid": 3, "title": "Новая книга 2"},
+        {"pageid": 4, "title": "Новая книга 3"},
+    ]
+    manifest = {"1": {"pageid": 1, "file": "wikisource_1.txt"}}
+    selected = select_new_root_pages(pages, manifest, limit=2)
+    assert [page["pageid"] for page in selected] == [2, 3]
+
+
+def test_root_page_budget_can_be_filled_with_new_roots():
+    pages = [{"pageid": index} for index in range(1, 6)]
+    selected = select_new_root_pages(pages, {}, limit=3)
+    assert [page["pageid"] for page in selected] == [1, 2, 3]
