@@ -67,7 +67,11 @@ def make_record(seed: dict, prompt: str) -> dict:
 def build_records(seeds: list[dict], target: int, rng: random.Random) -> tuple[list[dict], Counter]:
     candidates = []
     for seed in seeds:
-        for template in PROMPT_TEMPLATES:
+        # Keep greetings and open-ended chat natural; paraphrase factual questions only.
+        templates = PROMPT_TEMPLATES if seed["category"] in {
+            "everyday_knowledge", "science", "math", "language"
+        } else ["{prompt}"]
+        for template in templates:
             candidates.append(make_record(seed, template.format(prompt=seed["prompt"])))
     rng.shuffle(candidates)
 
