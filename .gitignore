@@ -254,3 +254,10 @@ datasets/private/
 runs/
 wandb/
 tensorboard/
+
+# Local corpus and generated datasets
+/data/raw/
+/data/cleaned/
+/data/corpus/
+/data/pretraining/
+/data/sft/
