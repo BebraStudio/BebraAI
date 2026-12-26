@@ -152,7 +152,7 @@ def collect(
     root_pages = fetch_page_details(root_ids, delay) if root_ids else []
 
     # Follow only child pages under a work's title, such as Book/Chapter.
-    child_to_parent: dict[int, str] = {}
+    child_title_to_parent: dict[str, str] = {}
     root_titles = {str(page.get("title", "")) for page in root_pages}
     for page in root_pages:
         parent_title = str(page.get("title", ""))
@@ -160,10 +160,27 @@ def collect(
             child_title = str(link.get("title", ""))
             if child_title in root_titles or not is_child_page(parent_title, child_title):
                 continue
-            child_id = link.get("pageid")
-            if child_id is not None and str(child_id) not in manifest:
-                child_to_parent[int(child_id)] = parent_title
+            child_title_to_parent[child_title] = parent_title
 
+    # prop=links returns titles but not page IDs, so resolve titles explicitly.
+    child_ids_by_title: dict[str, int] = {}
+    child_titles = list(child_title_to_parent)
+    for start in range(0, len(child_titles), 50):
+        batch = child_titles[start:start + 50]
+        payload = api_request({
+            "action": "query", "titles": "|".join(batch), "prop": "info",
+        })
+        for item in payload.get("query", {}).get("pages", []):
+            if "pageid" in item:
+                child_ids_by_title[str(item.get("title", ""))] = int(item["pageid"])
+        if start + 50 < len(child_titles):
+            time.sleep(delay)
+
+    child_to_parent = {
+        page_id: child_title_to_parent[title]
+        for title, page_id in child_ids_by_title.items()
+        if str(page_id) not in manifest
+    }
     remaining = max(0, max_pages - len(root_pages))
     child_ids = list(child_to_parent)[:remaining]
     child_pages = fetch_page_details(child_ids, delay) if child_ids else []
