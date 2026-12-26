@@ -28,3 +28,16 @@ The current reviewed conversation bank contains 22 hand-written dialogue seeds a
 ## What it does not guarantee
 
 The factory does not create new knowledge from nothing, independently verify facts, or manufacture thousands of unique conversations. The current dialogue bank is deliberately small and hand-reviewed. Grow it with licensed, reviewed source material. Do not treat synthetic paraphrases as new factual knowledge.
+
+
+## Automatic corpus collection
+
+Collect Russian texts from Wikisource into `data/pretrain/collected/`:
+
+```powershell
+py -3.15 -m engine.data.collect_corpus --max-pages 20 --limit-per-query 5
+```
+
+See [CORPUS_BUILDER.md](CORPUS_BUILDER.md) for options, source attribution,
+and license-review requirements. The collector stores a `manifest.jsonl`
+with source URLs; it does not independently verify each work's rights status.
