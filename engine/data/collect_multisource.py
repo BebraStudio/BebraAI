@@ -167,6 +167,7 @@ def collect(
         print(f"\nSource: {source['name']} (budget: {source_budget} pages)")
         candidates: dict[int, dict[str, Any]] = {}
         query_failures = 0
+        consecutive_query_failures = 0
         for query in source["queries"]:
             if len(candidates) >= max_pages * 2:
                 break
@@ -175,10 +176,15 @@ def collect(
                 for item in search_pages(source["api"], query, limit_per_query, timeout, retries):
                     if item.get("ns") == 0:
                         candidates[int(item["pageid"])] = item
+                consecutive_query_failures = 0
             except RuntimeError as exc:
                 query_failures += 1
+                consecutive_query_failures += 1
                 stats["request_failures"] += 1
                 print(f"  Warning: skipped query: {exc}")
+                if consecutive_query_failures >= 2:
+                    print("  Source appears unavailable; moving to the next source.")
+                    break
 
         source_added = source_duplicates = source_rejected = 0
         ids = [page_id for page_id in candidates if f"{source_id}:{page_id}" not in manifest]
