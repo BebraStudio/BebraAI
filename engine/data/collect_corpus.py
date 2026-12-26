@@ -74,6 +74,18 @@ def page_rejection_reason(text: str, min_chars: int) -> str | None:
     return None
 
 
+def select_new_root_pages(
+    root_pages: list[dict[str, Any]],
+    existing_manifest: dict[str, dict[str, Any]],
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Select only new root texts, leaving most of the budget for chapters."""
+    return [
+        page for page in root_pages
+        if str(page.get("pageid", "")) not in existing_manifest
+    ][:limit]
+
+
 def is_child_page(parent_title: str, child_title: str) -> bool:
     """Only follow subpages belonging to the selected work."""
     parent = parent_title.replace("_", " ").rstrip("/")
@@ -297,10 +309,9 @@ def collect(
     # reserve only part of the content-download budget for root pages.
     root_ids = list(roots)
     root_metadata = fetch_page_details(root_ids, delay) if root_ids else []
-    new_root_metadata = [
-        page for page in root_metadata if str(page.get("pageid", "")) not in manifest
-    ]
-    selected_root_pages = new_root_metadata[:max_root_pages]
+    selected_root_pages = select_new_root_pages(
+        root_metadata, manifest, max_root_pages
+    )
     for page in selected_root_pages:
         page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
 
