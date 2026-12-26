@@ -79,9 +79,16 @@ def api_request(
 ) -> dict[str, Any]:
     """Call MediaWiki politely, retrying temporary overload and network failures."""
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": 2})
+    # POST keeps large lists of page titles out of the URL (HTTP 414).
     request = urllib.request.Request(
-        f"{API_URL}?{query}",
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        API_URL,
+        data=query.encode("utf-8"),
+        headers={
+            "User-Agent": USER_AGENT,
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        },
+        method="POST",
     )
     last_error: Exception | None = None
     for attempt in range(retries):
