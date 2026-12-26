@@ -262,6 +262,7 @@ def collect(
     max_pages: int = 200,
     min_chars: int = 1200,
     delay: float = 0.5,
+    max_root_pages: int = 25,
 ) -> dict[str, Any]:
     output.mkdir(parents=True, exist_ok=True)
     manifest_path = output / "manifest.jsonl"
@@ -287,20 +288,26 @@ def collect(
         for item in search_results:
             if item.get("ns") == 0:
                 roots[int(item["pageid"])] = item
-            if len(roots) >= max_pages:
+            if len(roots) >= max_pages * 2:
                 break
-        if len(roots) >= max_pages:
+        if len(roots) >= max_pages * 2:
             break
 
-    root_ids = [page_id for page_id in roots if str(page_id) not in manifest]
-    root_pages = fetch_page_details(root_ids, delay) if root_ids else []
-    for page in root_pages:
+    # Fetch metadata for all search candidates to discover their chapters, but
+    # reserve only part of the content-download budget for root pages.
+    root_ids = list(roots)
+    root_metadata = fetch_page_details(root_ids, delay) if root_ids else []
+    new_root_metadata = [
+        page for page in root_metadata if str(page.get("pageid", "")) not in manifest
+    ]
+    selected_root_pages = new_root_metadata[:max_root_pages]
+    for page in selected_root_pages:
         page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
 
     # Follow only child pages under a work's title, such as Book/Chapter.
     child_title_to_parent: dict[str, str] = {}
-    root_titles = {str(page.get("title", "")) for page in root_pages}
-    for page in root_pages:
+    root_titles = {str(page.get("title", "")) for page in root_metadata}
+    for page in root_metadata:
         parent_title = str(page.get("title", ""))
         for link in page.get("links", []):
             child_title = str(link.get("title", ""))
@@ -327,12 +334,12 @@ def collect(
         for title, page_id in child_ids_by_title.items()
         if str(page_id) not in manifest
     }
-    remaining = max(0, max_pages - len(root_pages))
+    remaining = max(0, max_pages - len(selected_root_pages))
     child_ids = list(child_to_parent)[:remaining]
     child_pages = fetch_page_details(child_ids, delay) if child_ids else []
     for page in child_pages:
         page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
-    pages = [(page, None) for page in root_pages]
+    pages = [(page, None) for page in selected_root_pages]
     pages.extend((page, child_to_parent.get(int(page.get("pageid", 0)))) for page in child_pages)
 
     known_hashes: set[str] = set()
@@ -398,9 +405,12 @@ def collect(
     return {
         "root_search_results": len(roots),
         "search_failures": search_failures,
-        "root_pages_fetched": len(root_pages),
+        "root_candidates_inspected": len(root_metadata),
+        "root_pages_fetched": len(selected_root_pages),
         "child_pages_found": len(child_to_parent),
         "child_pages_fetched": len(child_pages),
+        "page_budget": max_pages,
+        "root_page_budget": max_root_pages,
         "downloaded": added,
         "duplicates": duplicates,
         "rejected": rejected,
@@ -429,11 +439,13 @@ def main() -> None:
                         help="Search topic; can be repeated")
     parser.add_argument("--limit-per-query", type=int, default=30)
     parser.add_argument("--max-pages", type=int, default=200,
-                        help="Maximum root plus child pages to inspect")
+                        help="Maximum page texts to fetch in this run")
+    parser.add_argument("--max-root-pages", type=int, default=25,
+                        help="Maximum root-page texts; remaining budget is used for chapters")
     parser.add_argument("--min-chars", type=int, default=1200)
     parser.add_argument("--delay", type=float, default=0.5)
     args = parser.parse_args()
-    if min(args.limit_per_query, args.max_pages, args.min_chars) < 1:
+    if min(args.limit_per_query, args.max_pages, args.max_root_pages, args.min_chars) < 1:
         parser.error("limits and min-chars must be positive")
     if args.delay < 0.2:
         parser.error("--delay must be at least 0.2 seconds")
@@ -442,6 +454,7 @@ def main() -> None:
         output=args.output, queries=args.queries or DEFAULT_QUERIES,
         limit_per_query=args.limit_per_query, max_pages=args.max_pages,
         min_chars=args.min_chars, delay=args.delay,
+        max_root_pages=args.max_root_pages,
     )
     print("\nCorpus collection finished")
     for key, value in stats.items():
