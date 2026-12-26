@@ -57,3 +57,15 @@ def test_source_manifest_namespaces_ids():
     assert "wikipedia" in collect_multisource.SOURCES
     assert "wikibooks" in collect_multisource.SOURCES
     assert collect_multisource.SOURCES["wikipedia"]["api"] != collect_multisource.SOURCES["wikibooks"]["api"]
+
+
+def test_retry_wait_uses_retry_after_and_conservative_fallback():
+    from email.message import Message
+
+    headers = Message()
+    headers["Retry-After"] = "45"
+    error = collect_multisource.urllib.error.HTTPError(
+        "https://example.test/api.php", 429, "rate limited", headers, None
+    )
+    assert collect_multisource._retry_wait_seconds(error, 0) == 45.0
+    assert collect_multisource._retry_wait_seconds(RuntimeError("temporary"), 0) == 15.0
