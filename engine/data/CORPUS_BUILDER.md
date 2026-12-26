@@ -24,6 +24,9 @@ content hash, character count, and parent work where applicable.
 
 - Uses the public MediaWiki API with a descriptive User-Agent and a delay of
   at least 0.2 seconds.
+- Retries temporary API overload, rate-limit, server, and network failures
+  with exponential backoff (up to five attempts). If a search topic remains
+  unavailable, it logs a warning and continues with the next topic.
 - Rejects short/non-Russian pages and obvious contents-only pages.
 - Removes exact normalized duplicates and preserves existing manifest entries.
 - Search results are only candidate works; quality and copyright status still
