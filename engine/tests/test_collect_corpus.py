@@ -5,6 +5,7 @@ from engine.data.collect_corpus import (
     is_retryable_api_error,
     is_russian_text,
     is_toc_like,
+    html_to_text,
     normalize_text,
     page_rejection_reason,
     text_hash,
@@ -100,3 +101,22 @@ def test_page_rejection_reason_reports_non_russian_and_keeps_valid_prose():
 def test_page_rejection_reason_reports_table_of_contents():
     toc = "Введение\nГлава первая\nГлава вторая\nИстория\nЗаключение\nПримечания"
     assert page_rejection_reason(toc, 10) == "table_of_contents"
+
+
+
+def test_html_to_text_extracts_rendered_page_content_only():
+    html = (
+        "<html><body><div>outside text</div>"
+        '<div class="mw-parser-output">'
+        "<h1>Заголовок</h1><p>Первый абзац.</p>"
+        '<span class="mw-editsection">[править]</span>'
+        "<p>Второй абзац.</p></div>"
+        "<footer>footer text</footer></body></html>"
+    )
+    text = html_to_text(html)
+    assert "Заголовок" in text
+    assert "Первый абзац." in text
+    assert "Второй абзац." in text
+    assert "outside text" not in text
+    assert "footer text" not in text
+    assert "[править]" not in text
