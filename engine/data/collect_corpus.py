@@ -101,8 +101,8 @@ def is_retryable_api_error(payload: dict[str, Any]) -> bool:
 
 
 def api_request(
-    params: dict[str, Any], timeout: int = 40, retries: int = 5,
-    backoff_seconds: float = 1.0,
+    params: dict[str, Any], timeout: int = 25, retries: int = 3,
+    backoff_seconds: float = 1.0, max_wait_seconds: float = 8.0,
 ) -> dict[str, Any]:
     """Call MediaWiki politely, retrying temporary overload and network failures."""
     query = urllib.parse.urlencode({**params, "format": "json", "formatversion": 2})
@@ -140,7 +140,9 @@ def api_request(
             last_error = exc
 
         if attempt + 1 < retries:
-            wait = max(retry_after, backoff_seconds * (2 ** attempt))
+            # A server may send an unusually long Retry-After value. Keep the
+            # collector responsive; repeated failures will be skipped per page.
+            wait = min(max(retry_after, backoff_seconds * (2 ** attempt)), max_wait_seconds)
             print(f"Temporary Wikisource/API failure; retry {attempt + 1}/{retries - 1} in {wait:.1f}s")
             time.sleep(wait)
 
@@ -249,6 +251,24 @@ def fetch_rendered_page_text(page_id: int) -> str:
     return html_to_text(str(rendered))
 
 
+def fetch_page_text_or_skip(
+    page: dict[str, Any], failures: list[dict[str, Any]],
+) -> str:
+    """Fetch one page without allowing a temporary source failure to abort the run."""
+    page_id = int(page.get("pageid", 0))
+    try:
+        return fetch_rendered_page_text(page_id)
+    except RuntimeError as exc:
+        failure = {
+            "pageid": page_id,
+            "title": str(page.get("title", "")),
+            "error": str(exc),
+        }
+        failures.append(failure)
+        print(f"Warning: skipping page {page_id} ({failure['title']}): {exc}")
+        return ""
+
+
 def fetch_page_details(page_ids: list[int], delay: float) -> list[dict[str, Any]]:
     pages: list[dict[str, Any]] = []
     for start in range(0, len(page_ids), 20):
@@ -312,8 +332,9 @@ def collect(
     selected_root_pages = select_new_root_pages(
         root_metadata, manifest, max_root_pages
     )
+    text_fetch_failures: list[dict[str, Any]] = []
     for page in selected_root_pages:
-        page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
+        page["extract"] = fetch_page_text_or_skip(page, text_fetch_failures)
 
     # Follow only child pages under a work's title, such as Book/Chapter.
     child_title_to_parent: dict[str, str] = {}
@@ -349,7 +370,7 @@ def collect(
     child_ids = list(child_to_parent)[:remaining]
     child_pages = fetch_page_details(child_ids, delay) if child_ids else []
     for page in child_pages:
-        page["extract"] = fetch_rendered_page_text(int(page["pageid"]))
+        page["extract"] = fetch_page_text_or_skip(page, text_fetch_failures)
     pages = [(page, None) for page in selected_root_pages]
     pages.extend((page, child_to_parent.get(int(page.get("pageid", 0)))) for page in child_pages)
 
@@ -420,6 +441,8 @@ def collect(
         "root_pages_fetched": len(selected_root_pages),
         "child_pages_found": len(child_to_parent),
         "child_pages_fetched": len(child_pages),
+        "text_fetch_failures": len(text_fetch_failures),
+        "text_fetch_failure_examples": text_fetch_failures[:10],
         "page_budget": max_pages,
         "root_page_budget": max_root_pages,
         "downloaded": added,
