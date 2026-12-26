@@ -22,7 +22,7 @@ The default command reads the training splits from conversations and starter dat
 ## 3. Train the tokenizer from our corpus
 
 ```powershell
-py -3.15 -m engine.shlepa.train_tokenizer --input data/corpus --output engine/artifacts/tokenizer.json --vocab-size 8192 --min-frequency 2
+py -3.15 -m engine.shlepa.train_tokenizer --input data/corpus --output data/local/tokenizer.json --vocab-size 8192 --min-frequency 2
 ```
 
 The actual vocabulary can be smaller than 8,192 when the corpus is small. The model training command reads the actual tokenizer vocabulary size automatically.
@@ -30,7 +30,7 @@ The actual vocabulary can be smaller than 8,192 when the corpus is small. The mo
 ## 4. Train Shlepa from random initialization
 
 ```powershell
-py -3.15 -m engine.shlepa.train --tokenizer engine/artifacts/tokenizer.json --train data/sft/conversations/train.jsonl --train data/sft/starter/train.jsonl --validation data/sft/conversations/validation.jsonl --validation data/sft/starter/validation.jsonl --output runs/shlepa-first --steps 1000 --batch-size 2 --grad-accum 8
+py -3.15 -m engine.shlepa.train --tokenizer data/local/tokenizer.json --train data/sft/conversations/train.jsonl --train data/sft/starter/train.jsonl --validation data/sft/conversations/validation.jsonl --validation data/sft/starter/validation.jsonl --output runs/shlepa-first --steps 1000 --batch-size 2 --grad-accum 8
 ```
 
 The command combines the conversation and starter training splits, while keeping both validation splits separate from training. The loss is applied only to assistant message tokens; user messages provide context but are not targets. CUDA uses FP16 autocast and gradient scaling; CPU runs in FP32. Use `--no-fp16` to disable FP16.
