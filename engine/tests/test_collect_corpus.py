@@ -1,5 +1,6 @@
 from engine.data.collect_corpus import (
     is_child_page,
+    is_retryable_api_error,
     is_russian_text,
     is_toc_like,
     normalize_text,
@@ -39,3 +40,18 @@ def test_toc_detector_keeps_prose():
         "Полученные результаты помогают лучше понять окружающий мир."
     )
     assert not is_toc_like(prose)
+
+
+
+def test_retryable_api_error_detects_temporary_wikisource_overload():
+    assert is_retryable_api_error({
+        "error": {"code": "cirrussearch-too-busy-error"}
+    })
+    assert is_retryable_api_error({"error": {"code": "maxlag"}})
+
+
+def test_retryable_api_error_does_not_retry_permanent_api_errors():
+    assert not is_retryable_api_error({
+        "error": {"code": "unknown_action"}
+    })
+    assert not is_retryable_api_error({})
