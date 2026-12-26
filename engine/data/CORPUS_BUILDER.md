@@ -8,13 +8,16 @@ corpus for Shlepa pretraining.
 From the repository root:
 
 \`\`\`powershell
-py -3.15 -m engine.data.collect_corpus --max-pages 100 --limit-per-query 10
+py -3.15 -m engine.data.collect_corpus --max-pages 100 --max-root-pages 25 --limit-per-query 10
 \`\`\`
 
 The collector searches educational and reference topics, fetches each result,
 then retrieves its rendered page text with MediaWiki `action=parse` (rather than
 relying on the TextExtracts extension, which can return empty extracts on
-Wikisource). It then follows links that are true subpages of that work (for example
+Wikisource). It inspects search-result roots for their chapter links, but by
+default downloads at most 25 new root-page texts per run and reserves the rest
+of `--max-pages` for their chapters. Existing manifest pages are not downloaded
+again. It follows links that are true subpages of that work (for example
 \`Название книги/Глава 1\`). It deliberately does not follow arbitrary outgoing
 links, which could lead into unrelated works.
 
@@ -30,6 +33,8 @@ content hash, character count, and parent work where applicable.
 - Retries temporary API overload, rate-limit, server, and network failures
   with exponential backoff (up to five attempts). If a search topic remains
   unavailable, it logs a warning and continues with the next topic.
+- `--max-pages` is the maximum number of page texts to fetch in one run. `--max-root-pages` (default 25) limits new top-level texts so the remaining budget can be used for chapters.
+- Inspects root-page metadata for chapter links even when the root text is already in the manifest, allowing later runs to continue collecting chapters without redownloading roots.
 - Converts rendered MediaWiki HTML into plain text, keeping the page content and skipping common navigation/reference elements.
 - Rejects short/non-Russian pages and obvious contents-only pages.
 - Reports rejection counts by reason (empty, too short, non-Russian, contents
