@@ -24,8 +24,10 @@ request. Requests are spaced at least three seconds apart. Temporary failures
 use a conservative backoff (15 seconds, then 30 seconds, capped at 120 seconds)
 and honor a longer server-provided `Retry-After` value. After two consecutive
 failed searches, the collector abandons that source and moves to the next one. The page budget is divided across available
-sources so the first source cannot consume the entire run. A failed page batch
-is skipped; collection continues.
+sources so the first source cannot consume the entire run. The budget counts
+accepted documents rather than raw search candidates: short or unsuitable pages
+do not prevent later candidates from being tried. A failed page batch is skipped;
+collection continues.
 
 ## Attribution and licensing
 
