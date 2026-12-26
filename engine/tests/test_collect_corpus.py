@@ -1,5 +1,3 @@
-import json
-
 from engine.data import collect_corpus
 from engine.data.collect_corpus import (
     api_request,
@@ -8,6 +6,7 @@ from engine.data.collect_corpus import (
     is_russian_text,
     is_toc_like,
     normalize_text,
+    page_rejection_reason,
     text_hash,
 )
 
@@ -83,3 +82,21 @@ def test_api_request_uses_post_for_long_parameters(monkeypatch):
     monkeypatch.setattr(collect_corpus.urllib.request, "urlopen", fake_urlopen)
     payload = api_request({"action": "query", "titles": "A|B|C", "prop": "info"})
     assert payload == {"query": {"pages": []}}
+
+
+
+def test_page_rejection_reason_reports_empty_and_short_pages():
+    assert page_rejection_reason("", 100) == "empty"
+    assert page_rejection_reason("Короткий текст", 100) == "too_short"
+
+
+def test_page_rejection_reason_reports_non_russian_and_keeps_valid_prose():
+    english = "This is a sufficiently long English text. " * 10
+    russian = "Это достаточно длинный русский текст с полезной информацией. " * 5
+    assert page_rejection_reason(english, 100) == "not_russian"
+    assert page_rejection_reason(russian, 100) is None
+
+
+def test_page_rejection_reason_reports_table_of_contents():
+    toc = "Введение\nГлава первая\nГлава вторая\nИстория\nЗаключение\nПримечания"
+    assert page_rejection_reason(toc, 10) == "table_of_contents"
