@@ -221,3 +221,36 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# Node.js / Electron / Vite
+node_modules/
+dist/
+release/
+out/
+.vite/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local environment and secrets
+.env.*
+!.env.example
+
+# Model weights, checkpoints and training artifacts
+checkpoints/
+models/
+weights/
+*.pt
+*.pth
+*.ckpt
+*.safetensors
+*.onnx
+
+# Local datasets and generated training files
+data/local/
+datasets/private/
+runs/
+wandb/
+tensorboard/
