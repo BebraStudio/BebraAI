@@ -31,8 +31,10 @@ content hash, character count, and parent work where applicable.
   do not cause HTTP 414), a descriptive User-Agent, and a delay of at least
   0.2 seconds.
 - Retries temporary API overload, rate-limit, server, and network failures
-  with exponential backoff (up to five attempts). If a search topic remains
-  unavailable, it logs a warning and continues with the next topic.
+  up to three attempts, with a maximum eight-second wait between attempts.
+  If a search topic remains unavailable, it logs a warning and continues.
+  If an individual page's rendered text cannot be fetched, it records the
+  failure and skips that page instead of aborting the entire run.
 - `--max-pages` is the maximum number of page texts to fetch in one run. `--max-root-pages` (default 25) limits new top-level texts so the remaining budget can be used for chapters.
 - Inspects root-page metadata for chapter links even when the root text is already in the manifest, allowing later runs to continue collecting chapters without redownloading roots.
 - Converts rendered MediaWiki HTML into plain text, keeping the page content and skipping common navigation/reference elements.
