@@ -27,7 +27,7 @@ Outputs remain separate:
 
 - Pretraining documents: `data/pretrain/open_collected/`
 - SFT train/validation: `runs/grandmaster-sft/train.jsonl` and `validation.jsonl`
-- SFT diagnostics: `runs/grandmaster-sft/report.json` and `rejected_summary.jsonl`
+- SFT diagnostics: `runs/grandmaster-sft/report.json`, `rejected_summary.jsonl` and `quality_review.jsonl` (accepted examples with heuristic warning flags)
 
 The SFT importer uses a cached Arrow dataset by default rather than stopping a remote streaming reader early. This avoids the Windows socket-close warning seen with early termination. Add `--streaming` only if you explicitly prefer streaming.
 
