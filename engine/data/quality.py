@@ -120,7 +120,11 @@ def score_conversation(messages: list[dict]) -> tuple[int, list[str]]:
         flags.append("overformatted_list")
         score -= 8
 
-    if len(WORD_RE.findall(answer)) < 3:
+    answer_words_count = len(WORD_RE.findall(answer))
+    is_numeric_answer = bool(MATH_ONLY_RE.fullmatch(answer.strip())) and any(
+        char.isdigit() for char in answer
+    )
+    if answer_words_count < 3 and not is_numeric_answer:
         flags.append("low_information_answer")
         score -= 25
 
