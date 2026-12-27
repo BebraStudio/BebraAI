@@ -247,6 +247,12 @@ def write_jsonl(path: Path, records: list[dict]) -> None:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
+def append_jsonl(path: Path, record: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\\n") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False) + "\\n")
+
+
 def build_dataset(args: argparse.Namespace) -> dict:
     seeds = load_seeds(args.seeds)
     tasks = make_tasks(seeds, args.target, args.seed)
