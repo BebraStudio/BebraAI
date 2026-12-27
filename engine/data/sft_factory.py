@@ -141,10 +141,13 @@ PROVIDER_TYPES = {
 }
 
 ANSWER_SYSTEM = (
-    "Ты создаёшь обучающий пример для русскоязычного ИИ-ассистента Шлёпы. "
+    "Ты создаёшь качественный обучающий пример для русскоязычного ИИ-ассистента Шлёпы. "
     "Ответь непосредственно на запрос пользователя по-русски, естественно, "
     "точно и понятно. Не выдумывай факты. Если данных недостаточно, честно "
-    "обозначь неопределённость. Не добавляй заголовок или метки роли."
+    "обозначь неопределённость. Дай законченный ответ: не обрывай предложение, "
+    "список или пример; перед завершением проверь, что последняя мысль закончена. "
+    "Не заканчивай ответ запятой, двоеточием или незакрытой скобкой. "
+    "Не добавляй заголовок или метки роли."
 )
 REVIEW_SYSTEM = (
     "Ты строгий редактор обучающих диалогов на русском языке. Оцени, отвечает "
@@ -274,8 +277,21 @@ def build_dataset(args: argparse.Namespace) -> dict:
 
     args.output.mkdir(parents=True, exist_ok=True)
     progress_path = args.output / "progress.jsonl"
+    rejected_path = args.output / "rejected.jsonl"
     accepted, rejected = [], Counter()
     provider_stats, seen, completed = Counter(), set(), set()
+    if args.resume and rejected_path.exists():
+        with rejected_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                reason = item.get("reason") if isinstance(item, dict) else None
+                if reason:
+                    rejected[str(reason)] += 1
     if args.resume and progress_path.exists():
         with progress_path.open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -294,6 +310,8 @@ def build_dataset(args: argparse.Namespace) -> dict:
         print(f"Resuming: loaded {len(accepted)} accepted examples")
     else:
         progress_path.write_text("", encoding="utf-8")
+    if not args.resume or not rejected_path.exists():
+        rejected_path.write_text("", encoding="utf-8")
     for index, task in enumerate(tasks):
         if task["id"] in completed:
             continue
@@ -310,7 +328,14 @@ def build_dataset(args: argparse.Namespace) -> dict:
                 provider_stats[candidate.name + ":errors"] += 1
                 errors.append(candidate.name + ": " + str(error))
         if provider is None:
-            rejected["provider_error"] += 1
+            reason = "provider_error"
+            rejected[reason] += 1
+            append_jsonl(rejected_path, {
+                "id": task["id"], "source_id": task["source_id"],
+                "category": task["category"], "provider": None,
+                "prompt": task["prompt"], "answer": None,
+                "reason": reason, "provider_errors": errors,
+            })
             print(f"[{index + 1}/{len(tasks)}] {task['id']} — all providers failed: {'; '.join(errors)}")
             continue
 
@@ -319,10 +344,23 @@ def build_dataset(args: argparse.Namespace) -> dict:
         if not valid:
             rejected[reason] += 1
             provider_stats[provider.name + ":rejected"] += 1
+            append_jsonl(rejected_path, {
+                "id": task["id"], "source_id": task["source_id"],
+                "category": task["category"], "provider": provider.name,
+                "prompt": task["prompt"], "answer": answer,
+                "reason": reason,
+            })
             continue
         key = tuple((m["role"], normalize(m["content"])) for m in record["messages"])
         if key in seen:
-            rejected["duplicate"] += 1
+            reason = "duplicate"
+            rejected[reason] += 1
+            append_jsonl(rejected_path, {
+                "id": task["id"], "source_id": task["source_id"],
+                "category": task["category"], "provider": provider.name,
+                "prompt": task["prompt"], "answer": answer,
+                "reason": reason,
+            })
             continue
 
         if reviewer:
@@ -336,7 +374,15 @@ def build_dataset(args: argparse.Namespace) -> dict:
             except ProviderError:
                 passed, score, reason = False, 0, "reviewer_error"
             if not passed:
-                rejected["review_rejected:" + (reason or str(score))] += 1
+                rejection_reason = "review_rejected:" + (reason or str(score))
+                rejected[rejection_reason] += 1
+                append_jsonl(rejected_path, {
+                    "id": task["id"], "source_id": task["source_id"],
+                    "category": task["category"], "provider": provider.name,
+                    "prompt": task["prompt"], "answer": answer,
+                    "reason": rejection_reason,
+                    "review": {"provider": reviewer.name, "score": score, "reason": reason},
+                })
                 continue
             record["review"] = {"provider": reviewer.name, "score": score, "reason": reason}
 
