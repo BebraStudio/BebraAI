@@ -29,6 +29,8 @@ For load-balanced generation across configured providers, list them all:
 
 ```powershell
 py -3.15 -m engine.data.sft_factory --providers gemini,openai,ollama --target 100 --output runs/sft-factory-100
+# If interrupted, repeat with:
+py -3.15 -m engine.data.sft_factory --providers gemini,openai,ollama --target 100 --output runs/sft-factory-100 --resume
 ```
 
 To add a second-pass LLM review (extra API calls and cost):
@@ -37,7 +39,7 @@ To add a second-pass LLM review (extra API calls and cost):
 py -3.15 -m engine.data.sft_factory --providers gemini,openai --reviewer gemini --target 100 --output runs/sft-factory-reviewed
 ```
 
-The factory skips providers whose required configuration is absent and reports them. Provider errors reject that task rather than silently fabricating a fallback answer. Generation is distributed round-robin across available providers.
+The factory skips providers whose required configuration is absent and reports them. Provider errors trigger a fallback attempt with the other configured providers. Generation is distributed round-robin across available providers; if one fails for a task, the factory tries the remaining configured providers before rejecting it.
 
 ## Output
 
