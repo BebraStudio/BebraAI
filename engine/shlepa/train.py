@@ -1,8 +1,9 @@
-"""Train Shlepa from random initialization on supervised conversation data."""
+"""Supervised fine-tuning for Shlepa with validation, scheduling and early stopping."""
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import random
 from contextlib import nullcontext
 from pathlib import Path
@@ -47,8 +48,7 @@ def encode_record(record: dict, tokenizer: ShlepaTokenizer, max_length: int):
         content = str(message.get("content", "")).strip()
         if role not in ROLE_TOKENS or not content:
             continue
-        role_id = tokenizer._get_id(ROLE_TOKENS[role])
-        ids.append(role_id)
+        ids.append(tokenizer._get_id(ROLE_TOKENS[role]))
         assistant_positions.append(False)
         content_ids = tokenizer.encode(content)
         ids.extend(content_ids)
@@ -128,25 +128,69 @@ def evaluate(model, loader, device, use_fp16):
     return total_loss / max(total_tokens, 1)
 
 
+def make_scheduler(optimizer, total_steps: int, warmup_steps: int, min_lr_ratio: float):
+    warmup_steps = min(max(warmup_steps, 0), max(total_steps - 1, 0))
+
+    def schedule(step: int) -> float:
+        if warmup_steps and step < warmup_steps:
+            return float(step + 1) / float(warmup_steps)
+        decay_steps = max(total_steps - warmup_steps, 1)
+        progress = min(max((step - warmup_steps) / decay_steps, 0.0), 1.0)
+        cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
+        return min_lr_ratio + (1.0 - min_lr_ratio) * cosine
+
+    return torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
+
+
+def save_checkpoint(path, model, optimizer, scaler, scheduler, config, args,
+                    step, validation_loss, best_validation, bad_evaluations):
+    checkpoint = {
+        "config": config.to_dict(),
+        "model": model.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "scaler": scaler.state_dict(),
+        "scheduler": scheduler.state_dict(),
+        "step": step,
+        "validation_loss": validation_loss,
+        "best_validation": best_validation,
+        "bad_evaluations": bad_evaluations,
+        "tokenizer": str(args.tokenizer),
+        "seed": args.seed,
+    }
+    torch.save(checkpoint, path)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Train Shlepa from scratch")
+    parser = argparse.ArgumentParser(description="Supervised fine-tuning for Shlepa")
     parser.add_argument("--tokenizer", type=Path, required=True)
-    parser.add_argument("--init-checkpoint", type=Path, help="Optional causal-pretraining checkpoint to fine-tune")
+    parser.add_argument("--init-checkpoint", type=Path, help="Pretraining checkpoint to fine-tune")
+    parser.add_argument("--resume-checkpoint", type=Path, help="Resume a previous SFT run")
     parser.add_argument("--train", type=Path, action="append", required=True, help="Training JSONL; repeat to combine datasets")
     parser.add_argument("--validation", type=Path, action="append", required=True, help="Validation JSONL; repeat to combine datasets")
-    parser.add_argument("--output", type=Path, default=Path("runs/shlepa-first"))
-    parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument("--output", type=Path, default=Path("runs/shlepa-sft"))
+    parser.add_argument("--steps", type=int, default=500)
     parser.add_argument("--batch-size", type=int, default=2)
     parser.add_argument("--grad-accum", type=int, default=8)
-    parser.add_argument("--learning-rate", type=float, default=3e-4)
+    parser.add_argument("--learning-rate", type=float, default=1e-5)
+    parser.add_argument("--min-lr-ratio", type=float, default=0.1)
+    parser.add_argument("--warmup-steps", type=int, default=25)
     parser.add_argument("--max-seq-len", type=int, default=512)
-    parser.add_argument("--eval-every", type=int, default=50)
+    parser.add_argument("--eval-every", type=int, default=25)
+    parser.add_argument("--patience", type=int, default=5, help="Stop after this many evaluations without improvement; 0 disables")
+    parser.add_argument("--min-delta", type=float, default=0.001)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--no-fp16", action="store_true")
     args = parser.parse_args()
 
     if min(args.steps, args.batch_size, args.grad_accum, args.eval_every) < 1:
         parser.error("steps, batch-size, grad-accum and eval-every must be positive")
+    if args.warmup_steps < 0 or args.patience < 0 or args.min_delta < 0:
+        parser.error("warmup-steps, patience and min-delta cannot be negative")
+    if not 0.0 <= args.min_lr_ratio <= 1.0:
+        parser.error("min-lr-ratio must be between 0 and 1")
+    if args.init_checkpoint and args.resume_checkpoint:
+        parser.error("use either --init-checkpoint or --resume-checkpoint, not both")
+
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     if torch.cuda.is_available():
@@ -160,11 +204,9 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     use_fp16 = device.type == "cuda" and not args.no_fp16
-    config = ShlepaConfig(
-        vocab_size=tokenizer.vocab_size,
-        max_seq_len=args.max_seq_len,
-    )
+    config = ShlepaConfig(vocab_size=tokenizer.vocab_size, max_seq_len=args.max_seq_len)
     model = ShlepaModel(config)
+
     if args.init_checkpoint:
         checkpoint = torch.load(args.init_checkpoint, map_location="cpu", weights_only=True)
         if checkpoint.get("config") != config.to_dict():
@@ -173,15 +215,44 @@ def main():
                 "Use the same tokenizer and max sequence length for pretraining and SFT."
             )
         model.load_state_dict(checkpoint["model"])
-        print(f"Initialized from pretrained checkpoint: {args.init_checkpoint}")
+        initialization = f"pretrained checkpoint: {args.init_checkpoint}"
     else:
-        print("Initialized from RANDOM weights")
+        initialization = "random weights"
+
     model = model.to(device)
     optimizer = torch.optim.AdamW(
         model.parameters(), lr=args.learning_rate, betas=(0.9, 0.95),
         weight_decay=0.1,
     )
     scaler = torch.amp.GradScaler("cuda", enabled=use_fp16)
+    scheduler = make_scheduler(
+        optimizer, args.steps, args.warmup_steps, args.min_lr_ratio
+    )
+
+    start_step = 0
+    best_validation = float("inf")
+    bad_evaluations = 0
+    if args.resume_checkpoint:
+        checkpoint = torch.load(args.resume_checkpoint, map_location="cpu", weights_only=True)
+        if checkpoint.get("config") != config.to_dict():
+            raise ValueError("Resume checkpoint config does not match current model setup")
+        model.load_state_dict(checkpoint["model"])
+        optimizer.load_state_dict(checkpoint["optimizer"])
+        if checkpoint.get("scaler"):
+            scaler.load_state_dict(checkpoint["scaler"])
+        if checkpoint.get("scheduler"):
+            scheduler.load_state_dict(checkpoint["scheduler"])
+        start_step = int(checkpoint.get("step", 0))
+        best_validation = float(checkpoint.get("best_validation", checkpoint.get("validation_loss", float("inf"))))
+        bad_evaluations = int(checkpoint.get("bad_evaluations", 0))
+        initialization = f"resumed from SFT checkpoint: {args.resume_checkpoint}"
+    elif args.init_checkpoint:
+        # The pretrained weights are loaded above; this message is deliberately explicit.
+        pass
+
+    if start_step >= args.steps:
+        parser.error(f"checkpoint is already at step {start_step}; --steps must be greater")
+
     collate = make_collate(tokenizer.pad_token_id)
     train_loader = DataLoader(
         train_data, batch_size=args.batch_size, shuffle=True,
@@ -193,16 +264,37 @@ def main():
     )
 
     args.output.mkdir(parents=True, exist_ok=True)
-    print("Shlepa training from RANDOM initialization")
+    print(f"Initialization: {initialization}")
     print(f"Device: {device} | FP16: {use_fp16}")
     print(f"Parameters: {model.count_parameters():,} | Vocabulary: {tokenizer.vocab_size}")
-    print(f"Train conversations: {len(train_data)} | Validation: {len(validation_data)}")
-    print("Objective: predict assistant message tokens only")
+    print(
+        f"Train conversations: {len(train_data)} | Validation: {len(validation_data)} "
+        f"| Skipped: train={train_data.skipped}, validation={validation_data.skipped}"
+    )
+    print(
+        f"Objective: assistant tokens only | LR={args.learning_rate:g} "
+        f"| warmup={args.warmup_steps} | patience={args.patience}"
+    )
 
-    best_validation = float("inf")
-    step = 0
+    if start_step == 0:
+        baseline_loss = evaluate(model, validation_loader, device, use_fp16)
+        best_validation = baseline_loss
+        print(f"step 0/{args.steps} | train loss n/a | validation loss {baseline_loss:.4f} | baseline")
+        save_checkpoint(
+            args.output / "best.pt", model, optimizer, scaler, scheduler, config,
+            args, 0, baseline_loss, best_validation, bad_evaluations,
+        )
+        save_checkpoint(
+            args.output / "latest.pt", model, optimizer, scaler, scheduler, config,
+            args, 0, baseline_loss, best_validation, bad_evaluations,
+        )
+
+    step = start_step
     model.train()
     train_iterator = iter(train_loader)
+    window_loss = 0.0
+    window_tokens = 0
+
     while step < args.steps:
         optimizer.zero_grad(set_to_none=True)
         for _ in range(args.grad_accum):
@@ -213,6 +305,7 @@ def main():
                 input_ids, targets = next(train_iterator)
             input_ids = input_ids.to(device)
             targets = targets.to(device)
+            token_count = int((targets != -100).sum().item())
             context = (
                 torch.autocast(device_type="cuda", dtype=torch.float16)
                 if use_fp16 else nullcontext()
@@ -221,35 +314,54 @@ def main():
                 _, loss = model(input_ids, targets)
                 scaled_loss = loss / args.grad_accum
             scaler.scale(scaled_loss).backward()
+            window_loss += float(loss.detach().item()) * token_count
+            window_tokens += token_count
 
         scaler.unscale_(optimizer)
         clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(optimizer)
         scaler.update()
+        scheduler.step()
         step += 1
 
         if step % args.eval_every == 0 or step == args.steps:
-            validation_loss = evaluate(
-                model, validation_loader, device, use_fp16
-            )
-            print(f"step {step}/{args.steps} | validation loss {validation_loss:.4f}")
-            checkpoint = {
-                "config": config.to_dict(),
-                "model": model.state_dict(),
-                "optimizer": optimizer.state_dict(),
-                "step": step,
-                "validation_loss": validation_loss,
-                "tokenizer": str(args.tokenizer),
-                "seed": args.seed,
-            }
-            torch.save(checkpoint, args.output / "latest.pt")
-            if validation_loss < best_validation:
+            validation_loss = evaluate(model, validation_loader, device, use_fp16)
+            train_loss = window_loss / max(window_tokens, 1)
+            current_lr = optimizer.param_groups[0]["lr"]
+            improved = validation_loss < best_validation - args.min_delta
+            if improved:
                 best_validation = validation_loss
-                torch.save(checkpoint, args.output / "best.pt")
-            model.train()
+                bad_evaluations = 0
+            else:
+                bad_evaluations += 1
+
+            print(
+                f"step {step}/{args.steps} | train loss {train_loss:.4f} "
+                f"| validation loss {validation_loss:.4f} "
+                f"| best {best_validation:.4f} | lr {current_lr:.2e}"
+            )
+            save_checkpoint(
+                args.output / "latest.pt", model, optimizer, scaler, scheduler,
+                config, args, step, validation_loss, best_validation, bad_evaluations,
+            )
+            if improved:
+                save_checkpoint(
+                    args.output / "best.pt", model, optimizer, scaler, scheduler,
+                    config, args, step, validation_loss, best_validation, bad_evaluations,
+                )
+
+            window_loss = 0.0
+            window_tokens = 0
+            if args.patience and bad_evaluations >= args.patience:
+                print(
+                    f"Early stopping at step {step}: validation did not improve "
+                    f"for {bad_evaluations} evaluations."
+                )
+                break
 
     print(f"Training finished. Best validation loss: {best_validation:.4f}")
-    print(f"Checkpoints: {args.output.resolve()}")
+    print(f"Best checkpoint: {(args.output / 'best.pt').resolve()}")
+    print(f"Latest checkpoint: {(args.output / 'latest.pt').resolve()}")
 
 
 if __name__ == "__main__":
