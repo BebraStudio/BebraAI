@@ -120,10 +120,11 @@ class OllamaProvider(Provider):
         self.timeout = int(os.getenv("OLLAMA_TIMEOUT", "240"))
 
     def generate(self, prompt: str, system: str) -> str:
+        num_predict = int(os.getenv("OLLAMA_NUM_PREDICT", "320"))
         data = _http_json(
             self.base_url + "/api/chat",
-            {"model": self.model, "stream": False,
-             "options": {"temperature": 0.4, "num_predict": 900},
+            {"model": self.model, "stream": False, "think": False,
+             "options": {"temperature": 0.4, "num_predict": num_predict},
              "messages": [{"role": "system", "content": system},
                           {"role": "user", "content": prompt}]},
             timeout=self.timeout,
@@ -342,7 +343,7 @@ def build_dataset(args: argparse.Namespace) -> dict:
                 "prompt": task["prompt"], "answer": None,
                 "reason": reason, "provider_errors": errors,
             })
-            print(f"[{index + 1}/{len(tasks)}] {task['id']} — all providers failed: {'; '.join(errors)}")
+            print(f"[{index + 1}/{len(tasks)}] REJECTED {task['id']}: provider_error", flush=True)
             continue
 
         record = record_for(task, answer, provider.name)
@@ -356,6 +357,7 @@ def build_dataset(args: argparse.Namespace) -> dict:
                 "prompt": task["prompt"], "answer": answer,
                 "reason": reason,
             })
+            print(f"[{index + 1}/{len(tasks)}] REJECTED {task['id']}: {reason}", flush=True)
             continue
         key = tuple((m["role"], normalize(m["content"])) for m in record["messages"])
         if key in seen:
@@ -367,6 +369,7 @@ def build_dataset(args: argparse.Namespace) -> dict:
                 "prompt": task["prompt"], "answer": answer,
                 "reason": reason,
             })
+            print(f"[{index + 1}/{len(tasks)}] REJECTED {task['id']}: {reason}", flush=True)
             continue
 
         if reviewer:
@@ -389,16 +392,17 @@ def build_dataset(args: argparse.Namespace) -> dict:
                     "reason": rejection_reason,
                     "review": {"provider": reviewer.name, "score": score, "reason": reason},
                 })
+                print(f"[{index + 1}/{len(tasks)}] REJECTED {task['id']}: {rejection_reason}", flush=True)
                 continue
             record["review"] = {"provider": reviewer.name, "score": score, "reason": reason}
 
         seen.add(key)
         accepted.append(record)
         completed.add(task["id"])
-        with progress_path.open("a", encoding="utf-8", newline="\n") as handle:
+        with progress_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         provider_stats[provider.name + ":accepted"] += 1
-        print(f"[{index + 1}/{len(tasks)}] accepted {task['id']} via {provider.name}")
+        print(f"[{index + 1}/{len(tasks)}] ACCEPTED {task['id']} via {provider.name}", flush=True)
         if args.delay > 0:
             time.sleep(args.delay)
 
