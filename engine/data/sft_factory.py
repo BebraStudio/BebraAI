@@ -270,9 +270,30 @@ def build_dataset(args: argparse.Namespace) -> dict:
         reviewer = PROVIDER_TYPES[reviewer_name]()
 
     args.output.mkdir(parents=True, exist_ok=True)
+    progress_path = args.output / "progress.jsonl"
     accepted, rejected = [], Counter()
-    provider_stats, seen = Counter(), set()
+    provider_stats, seen, completed = Counter(), set(), set()
+    if args.resume and progress_path.exists():
+        with progress_path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(record, dict) and isinstance(record.get("messages"), list):
+                    accepted.append(record)
+                    completed.add(record.get("id"))
+                    seen.add(tuple((m.get("role"), normalize(m.get("content", "")))
+                                   for m in record["messages"] if isinstance(m, dict)))
+                    provider_stats[str(record.get("provider", "unknown")) + ":accepted"] += 1
+        print(f"Resuming: loaded {len(accepted)} accepted examples")
+    else:
+        progress_path.write_text("", encoding="utf-8")
     for index, task in enumerate(tasks):
+        if task["id"] in completed:
+            continue
         start = index % len(providers)
         answer, provider = None, None
         errors = []
@@ -318,6 +339,9 @@ def build_dataset(args: argparse.Namespace) -> dict:
 
         seen.add(key)
         accepted.append(record)
+        completed.add(task["id"])
+        with progress_path.open("a", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
         provider_stats[provider.name + ":accepted"] += 1
         print(f"[{index + 1}/{len(tasks)}] accepted {task['id']} via {provider.name}")
         if args.delay > 0:
@@ -365,6 +389,8 @@ def main() -> None:
     parser.add_argument("--validation-ratio", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--delay", type=float, default=0.0)
+    parser.add_argument("--resume", action="store_true",
+                        help="Continue from accepted examples in output/progress.jsonl")
     args = parser.parse_args()
     if args.target < 2 or not 0 <= args.validation_ratio < 0.5 or args.delay < 0:
         parser.error("target must be >= 2, validation-ratio in [0, 0.5), delay >= 0")
