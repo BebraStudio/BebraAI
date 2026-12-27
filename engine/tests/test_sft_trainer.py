@@ -70,7 +70,7 @@ class SftTrainerTests(unittest.TestCase):
             optimizer, total_steps=10, warmup_steps=2, min_lr_ratio=0.1
         )
         rates = [optimizer.param_groups[0]["lr"]]
-        for _ in range(9):
+        for _ in range(10):
             optimizer.step()
             scheduler.step()
             rates.append(optimizer.param_groups[0]["lr"])
