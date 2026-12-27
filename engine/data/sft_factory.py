@@ -116,14 +116,17 @@ class OllamaProvider(Provider):
 
     def __init__(self) -> None:
         self.base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
-        self.model = os.getenv("OLLAMA_MODEL", "qwen2.5:7b")
+        self.model = os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
+        self.timeout = int(os.getenv("OLLAMA_TIMEOUT", "240"))
 
     def generate(self, prompt: str, system: str) -> str:
         data = _http_json(
             self.base_url + "/api/chat",
             {"model": self.model, "stream": False,
+             "options": {"temperature": 0.4, "num_predict": 900},
              "messages": [{"role": "system", "content": system},
                           {"role": "user", "content": prompt}]},
+            timeout=self.timeout,
         )
         try:
             return str(data["message"]["content"]).strip()
