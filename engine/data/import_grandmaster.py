@@ -1,8 +1,8 @@
-"""Import Russian conversations from GrandMaster-PRO-MAX into Shlepa SFT JSONL.
+"""Import and quality-filter Russian conversations for Shlepa SFT.
 
-The importer streams the Hugging Face dataset, validates conversation structure,
-filters by Shlepa's tokenizer context, deduplicates prompts, and splits whole
-clusters (or prompt groups) between train and validation.
+The importer uses a cached Arrow dataset by default, validates conversation
+structure and tokenizer context, scores likely quality issues, deduplicates
+prompts, and splits whole clusters (or prompt groups) between train/validation.
 """
 from __future__ import annotations
 
@@ -278,6 +278,12 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
 
     write_jsonl(output / "train.jsonl", train)
     write_jsonl(output / "validation.jsonl", validation)
+    quality_review = [record for record in accepted if record["quality_flags"]]
+    write_jsonl(output / "quality_review.jsonl", quality_review)
+    quality_scores = [record["quality_score"] for record in accepted]
+    quality_flag_counts = Counter(
+        flag for record in accepted for flag in record["quality_flags"]
+    )
     write_jsonl(
         output / "rejected_summary.jsonl",
         ({"reason": reason, "count": count}
@@ -296,6 +302,13 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
         "train": len(train),
         "validation": len(validation),
         "rejected": dict(sorted(rejected.items())),
+        "quality": {
+            "average_score": round(sum(quality_scores) / len(quality_scores), 2) if quality_scores else None,
+            "minimum_score": min(quality_scores) if quality_scores else None,
+            "maximum_score": max(quality_scores) if quality_scores else None,
+            "flagged_accepted": len(quality_review),
+            "flag_counts": dict(sorted(quality_flag_counts.items())),
+        },
         "max_seq_len": args.max_seq_len,
         "min_quality_score": args.min_quality_score,
         "quality_scoring": "heuristic_only_not_fact_checking",
@@ -321,6 +334,8 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
     print(f"Accepted: {len(accepted):,}")
     print(f"Train: {len(train):,} | Validation: {len(validation):,}")
     print(f"Group overlap: {len(overlap)}")
+    print(f"Quality flagged for review: {len(quality_review)}")
+    print(f"Average quality score: {report['quality']['average_score']}")
     print(f"Report: {(output / 'report.json').resolve()}")
     if len(accepted) < args.target:
         print("WARNING: target not reached; dataset ended or --max-scan was reached.")
