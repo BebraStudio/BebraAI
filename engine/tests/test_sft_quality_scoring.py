@@ -12,7 +12,7 @@ def test_flags_boilerplate_and_speculation():
 
 def test_flags_disproportionately_long_answer():
     score, flags = score_conversation([
-        {"role": "user", "content": "Что такое атом?"},
+        {"role": "user", "content": "Объясни, что такое атом и как он устроен?"},
         {"role": "assistant", "content": ("Атом состоит из ядра и электронной оболочки. " * 90)},
     ])
     assert score < 100
