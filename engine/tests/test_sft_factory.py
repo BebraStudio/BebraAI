@@ -16,6 +16,15 @@ class FakeProvider(sft_factory.Provider):
         return "Это понятный ответ на заданный вопрос."
 
 
+class MixedProvider(sft_factory.Provider):
+    name = "fake"
+
+    def generate(self, prompt: str, system: str) -> str:
+        if prompt.startswith("Объясни"):
+            return "Ответ оборвался,"
+        return "Это законченный и понятный ответ на вопрос."
+
+
 class SftFactoryTests(unittest.TestCase):
     def test_make_tasks_keeps_source_identity(self):
         seeds = [{
@@ -53,6 +62,51 @@ class SftFactoryTests(unittest.TestCase):
         valid, reason = sft_factory.validate_record(record)
         self.assertTrue(valid, reason)
         self.assertEqual([m["role"] for m in record["messages"]], ["user", "assistant"])
+
+    def test_quality_reports_specific_text_rejection(self):
+        self.assertEqual(
+            sft_factory.validate_record(sft_factory.record_for(
+                {"id": "x", "source_id": "s", "category": "general",
+                 "prompt": "Что такое компьютер?"},
+                "This is an English sentence.", "fake"
+            )),
+            (False, "bad_assistant_text:insufficient_cyrillic"),
+        )
+
+    def test_incomplete_assistant_ending_is_rejected(self):
+        record = sft_factory.record_for(
+            {"id": "x", "source_id": "s", "category": "general",
+             "prompt": "Что такое компьютер?"},
+            "Компьютер — это устройство,", "fake"
+        )
+        self.assertEqual(
+            sft_factory.validate_record(record),
+            (False, "incomplete_assistant_ending"),
+        )
+
+    def test_factory_writes_full_rejected_answer_and_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            seeds = root / "seeds.json"
+            seeds.write_text(json.dumps([{
+                "id": "science_1", "category": "science",
+                "prompt": "Что такое атом?", "response": "Эталонный ответ."
+            }], ensure_ascii=False), encoding="utf-8")
+            args = sft_factory.argparse.Namespace(
+                seeds=seeds, output=root / "output", target=4,
+                seed=7, providers="fake", reviewer=None,
+                validation_ratio=0.15, delay=0, resume=False,
+            )
+            with patch.dict(sft_factory.PROVIDER_TYPES, {"fake": MixedProvider}):
+                report = sft_factory.build_dataset(args)
+            rejected = [
+                json.loads(line)
+                for line in (args.output / "rejected.jsonl").read_text(encoding="utf-8").splitlines()
+            ]
+            self.assertEqual(report["accepted"], 3)
+            self.assertEqual(len(rejected), 1)
+            self.assertEqual(rejected[0]["reason"], "incomplete_assistant_ending")
+            self.assertEqual(rejected[0]["answer"], "Ответ оборвался,")
 
     def test_http_provider_requires_api_key(self):
         with patch.dict("os.environ", {}, clear=True):
