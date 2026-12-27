@@ -24,7 +24,7 @@ ROLE_ALIASES = {
     "gpt": "assistant",
     "bot": "assistant",
 }
-INCOMPLETE_END_RE = re.compile(r"(?:[,;:]|—|–|\.\.\.|\.\.|[([{«„])\\s*$")
+INCOMPLETE_END_RE = re.compile(r"(?:[,;:]|—|–|\.\.\.|\.\.|[([{«„])\s*$")
 CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
 
 
@@ -133,7 +133,7 @@ def validate_messages(
     combined = user_text + " " + assistant_text
     if len(CYRILLIC_RE.findall(combined)) < 3:
         return "insufficient_cyrillic"
-    if re.search(r"(.)\\1{12,}", combined):
+    if re.search(r"(.)\1{12,}", combined):
         return "repeated_character_run"
 
     for index in range(1, len(messages), 2):
