@@ -4,11 +4,11 @@ from __future__ import annotations
 import re
 
 CYRILLIC_RE = re.compile(r"[А-Яа-яЁё]")
-URL_RE = re.compile(r"https?://|www\\.", re.IGNORECASE)
-PLACEHOLDER_RE = re.compile(r"\\[(?:имя|ответ|вставьте|placeholder)[^\\]]*\\]", re.IGNORECASE)
-MATH_ONLY_RE = re.compile(r"[\\d\\s.,()+*/=×÷:%\\-]+")
+URL_RE = re.compile(r"https?://|www\.", re.IGNORECASE)
+PLACEHOLDER_RE = re.compile(r"\[(?:имя|ответ|вставьте|placeholder)[^\]]*\]", re.IGNORECASE)
+MATH_ONLY_RE = re.compile(r"[\d\s.,()+*/=×÷:%\-]+")
 LATIN_TOKEN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_+#.-]{0,20}[.!?]?$")
-INCOMPLETE_END_RE = re.compile(r"(?:[,;:]|—|–|\\.{3}|\\.{2}|[([{«„])\\s*$")
+INCOMPLETE_END_RE = re.compile(r"(?:[,;:]|—|–|\.{3}|\.{2}|[([{«„])\s*$")
 
 
 def normalize(text: str) -> str:
@@ -30,7 +30,7 @@ def text_rejection_reason(text: str, min_chars: int = 2,
         return "contains_url"
     if PLACEHOLDER_RE.search(value):
         return "contains_placeholder"
-    if re.search(r"(.)\\1{9,}", value):
+    if re.search(r"(.)\1{9,}", value):
         return "repeated_character_run"
     letters = [char for char in value if char.isalpha()]
     if not letters:
