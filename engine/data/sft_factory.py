@@ -273,13 +273,21 @@ def build_dataset(args: argparse.Namespace) -> dict:
     accepted, rejected = [], Counter()
     provider_stats, seen = Counter(), set()
     for index, task in enumerate(tasks):
-        provider = providers[index % len(providers)]
-        try:
-            answer = provider.generate(task["prompt"], ANSWER_SYSTEM)
-        except ProviderError as error:
+        start = index % len(providers)
+        answer, provider = None, None
+        errors = []
+        for offset in range(len(providers)):
+            candidate = providers[(start + offset) % len(providers)]
+            try:
+                answer = candidate.generate(task["prompt"], ANSWER_SYSTEM)
+                provider = candidate
+                break
+            except ProviderError as error:
+                provider_stats[candidate.name + ":errors"] += 1
+                errors.append(candidate.name + ": " + str(error))
+        if provider is None:
             rejected["provider_error"] += 1
-            provider_stats[provider.name + ":errors"] += 1
-            print(f"[{index + 1}/{len(tasks)}] {task['id']} — provider error: {error}")
+            print(f"[{index + 1}/{len(tasks)}] {task['id']} — all providers failed: {'; '.join(errors)}")
             continue
 
         record = record_for(task, answer, provider.name)
