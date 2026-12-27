@@ -10,7 +10,7 @@ def test_inspect_text_accepts_clean_russian_prose():
 
 
 def test_inspect_text_flags_short_and_noisy_content():
-    result = audit_corpus.inspect_text("???" + "\\ufffd" + "а" * 10)
+    result = audit_corpus.inspect_text("???" + "\ufffd" + "а" * 10)
     assert "too_short" in result["flags"]
     assert "too_few_words" in result["flags"]
     assert "replacement_character" in result["flags"]
@@ -33,7 +33,7 @@ def test_audit_corpus_detects_duplicates_without_modifying_files(tmp_path):
 
 
 def test_audit_corpus_reports_unreadable_file(tmp_path):
-    (tmp_path / "bad.txt").write_bytes(b"\\xff\\xfe\\xfa")
+    (tmp_path / "bad.txt").write_bytes(b"\xff\xfe\xfa")
     report = audit_corpus.audit_corpus(tmp_path)
     assert report["unreadable_files"] == 1
     assert report["files"][0]["status"] == "unreadable"
