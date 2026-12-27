@@ -50,6 +50,19 @@ py -3.15 -m engine.shlepa.train --tokenizer data/local/tokenizer-pretrain.json -
 
 The trainer checks that the checkpoint configuration matches the selected tokenizer and sequence length. Without `--init-checkpoint`, SFT starts from random weights as before.
 
+## 5. Generate a first SFT dataset with multiple providers
+
+The multi-provider factory can create assistant answers from the curated Russian seed bank. It supports Gemini, OpenAI-compatible APIs, and a local Ollama server. Provider keys are read from environment variables only.
+
+See [SFT_FACTORY.md](data/SFT_FACTORY.md) for provider configuration and examples. A first small run can be started with:
+
+```powershell
+$env:GEMINI_API_KEY = "YOUR_GEMINI_KEY"
+py -3.15 -m engine.data.sft_factory --providers gemini --target 100 --output runs/sft-factory-100
+```
+
+The output contains `train.jsonl`, `validation.jsonl`, and `report.json`. Review the generated examples before training. To fine-tune, pass the two JSONL files to the existing `engine.shlepa.train` command with the same pretraining checkpoint and tokenizer. The factory splits by source seed so paraphrases of one seed cannot cross the train/validation boundary.
+
 ## Important limitations
 
 - Pretraining quality depends on the size, diversity, cleanliness, and licensing of the text corpus. The script does not download or create a corpus for you.
