@@ -14,6 +14,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable
 
+from engine.data.quality import score_conversation
+
 DATASET_NAME = "Vikhrmodels/GrandMaster-PRO-MAX"
 
 ROLE_ALIASES = {
@@ -204,7 +206,7 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
     from engine.shlepa.tokenizer import ShlepaTokenizer
 
     tokenizer = ShlepaTokenizer.from_file(args.tokenizer)
-    dataset = load_dataset(DATASET_NAME, split="train", streaming=True)
+    dataset = load_dataset(DATASET_NAME, split="train", streaming=args.streaming)
 
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
@@ -216,7 +218,7 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
 
     print(f"Dataset: {DATASET_NAME}")
     print(f"Target: {args.target:,} | Context: {args.max_seq_len} tokens")
-    print("Streaming dataset; no full download into RAM.")
+    print("Mode: streaming iterator." if args.streaming else "Mode: cached Arrow dataset (avoids early-close socket errors).")
 
     for item in dataset:
         scanned += 1
@@ -237,6 +239,11 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
             rejected[reason] += 1
             continue
 
+        quality_score, quality_flags = score_conversation(messages)
+        if quality_score < args.min_quality_score:
+            rejected["quality_score_below_threshold"] += 1
+            continue
+
         key = prompt_key(messages)
         if key in seen_prompts:
             rejected["duplicate_prompt"] += 1
@@ -251,6 +258,8 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
             "source": item.get("source", "unknown"),
             "cluster": cluster,
             "dataset": DATASET_NAME,
+            "quality_score": quality_score,
+            "quality_flags": quality_flags,
         }
         accepted.append(record)
 
@@ -288,6 +297,9 @@ def import_dataset(args: argparse.Namespace) -> dict[str, Any]:
         "validation": len(validation),
         "rejected": dict(sorted(rejected.items())),
         "max_seq_len": args.max_seq_len,
+        "min_quality_score": args.min_quality_score,
+        "quality_scoring": "heuristic_only_not_fact_checking",
+        "streaming": args.streaming,
         "validation_ratio": args.validation_ratio,
         "seed": args.seed,
         "group_overlap": len(overlap),
@@ -328,6 +340,10 @@ def main() -> None:
     parser.add_argument("--validation-ratio", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--max-scan", type=int, default=0)
+    parser.add_argument("--min-quality-score", type=int, default=45,
+                        help="Reject examples scoring below this heuristic threshold (0-100)")
+    parser.add_argument("--streaming", action="store_true",
+                        help="Use HF streaming; may trigger socket-close warnings on Windows")
     args = parser.parse_args()
 
     if args.target < 2:
@@ -338,6 +354,8 @@ def main() -> None:
         parser.error("--validation-ratio must be in [0, 0.5)")
     if args.max_scan < 0:
         parser.error("--max-scan cannot be negative")
+    if not 0 <= args.min_quality_score <= 100:
+        parser.error("--min-quality-score must be between 0 and 100")
 
     import_dataset(args)
 
