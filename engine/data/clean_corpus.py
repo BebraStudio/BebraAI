@@ -15,7 +15,7 @@ DEFAULT_INPUT = Path("data/pretrain")
 DEFAULT_REPORT = DEFAULT_INPUT / "audit_report.json"
 DEFAULT_OUTPUT = DEFAULT_INPUT / "cleaned"
 TAIGA_PUNCTUATION_FLAGS = {"long_repeated_character_run"}
-REPEATED_PUNCTUATION = re.compile(r"([^\\w\\s])\\1{3,}", flags=re.UNICODE)
+REPEATED_PUNCTUATION = re.compile(r"([^\w\s])\1{3,}", flags=re.UNICODE)
 
 
 def clean_repeated_punctuation(text: str) -> str:
