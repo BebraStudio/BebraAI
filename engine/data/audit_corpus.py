@@ -15,14 +15,14 @@ DEFAULT_REPORT = Path("data/pretrain/audit_report.json")
 
 
 def normalize_for_hash(text: str) -> str:
-    return re.sub(r"\\s+", " ", text).casefold().strip()
+    return re.sub(r"\s+", " ", text).casefold().strip()
 
 
 def cyrillic_ratio(text: str) -> float:
     letters = [char for char in text if char.isalpha()]
     if not letters:
         return 0.0
-    return sum("\\u0400" <= char <= "\\u04FF" for char in letters) / len(letters)
+    return sum("\u0400" <= char <= "\u04FF" for char in letters) / len(letters)
 
 
 def longest_repeated_run(text: str) -> int:
@@ -39,12 +39,12 @@ def inspect_text(text: str, *, min_chars: int = 300, min_words: int = 30,
                  min_cyrillic_ratio: float = 0.25, max_symbol_ratio: float = 0.20,
                  max_repeat_run: int = 8) -> dict[str, Any]:
     stripped = text.strip()
-    words = re.findall(r"\\b[\\wЁё]+\\b", stripped, flags=re.UNICODE)
+    words = re.findall(r"\b[\wЁё]+\b", stripped, flags=re.UNICODE)
     letters = sum(char.isalpha() for char in stripped)
     symbols = sum(not char.isalnum() and not char.isspace() for char in stripped)
     symbol_ratio = symbols / max(len(stripped), 1)
     control_chars = sum(
-        unicodedata.category(char) == "Cc" and char not in "\\n\\r\\t"
+        unicodedata.category(char) == "Cc" and char not in "\n\r\t"
         for char in stripped
     )
     cyr_ratio = cyrillic_ratio(stripped)
@@ -59,7 +59,7 @@ def inspect_text(text: str, *, min_chars: int = 300, min_words: int = 30,
         flags.append("too_few_words")
     if letters and cyr_ratio < min_cyrillic_ratio:
         flags.append("low_cyrillic_ratio")
-    if "\\ufffd" in stripped:
+    if "\ufffd" in stripped:
         flags.append("replacement_character")
     if control_chars:
         flags.append("control_characters")
@@ -157,9 +157,9 @@ def main() -> None:
         min_cyrillic_ratio=args.min_cyrillic_ratio,
         max_symbol_ratio=args.max_symbol_ratio, max_repeat_run=args.max_repeat_run)
     args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\\n",
+    args.report.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                            encoding="utf-8")
-    print("\\nShlepa corpus audit finished (READ ONLY)")
+    print("\nShlepa corpus audit finished (READ ONLY)")
     print(f"Files scanned: {report['files_scanned']}")
     print(f"Looks okay: {report['files_ok']}")
     print(f"Need review: {report['files_needing_review']}")
